@@ -72,6 +72,36 @@ const crypto = require('node:crypto');
       await target.getByRole('button',{name:'Restore',exact:true}).click();
       await target.getByText('3 collections · 7 saved tabs').waitFor();
       assert.deepEqual(await readState(target), expected);
+      // Keep a fixture web page active while the toolbar document reads chrome.tabs.
+      const site = await context.newPage();
+      await site.route('https://example.test/**',route=>route.fulfill({
+        contentType:'text/html',body:'<title>Toolbar fixture</title>'
+      }));
+      await site.goto('https://example.test/article');
+      async function openToolbar() {
+        const popup = await context.newPage();
+        await site.bringToFront();
+        await popup.goto('chrome-extension://' + id + '/popup.html');
+        await popup.getByRole('heading',{name:'Toolbar fixture'}).waitFor();
+        return popup;
+      }
+      const popup = await openToolbar();
+      await popup.getByLabel('Collection',{exact:true}).selectOption('');
+      await popup.getByLabel('New collection name').fill('From toolbar');
+      await popup.getByText('Add tags',{exact:true}).click();
+      await popup.getByRole('button',{name:'reference',exact:true}).click();
+      await popup.getByLabel('Add link to Next').check();
+      await popup.getByRole('button',{name:'Create collection & save'}).click();
+      await target.getByText('4 collections · 8 saved tabs').waitFor();
+      const saved = await readState(target);
+      const group = saved.collections.find(c=>c.name==='From toolbar');
+      assert.deepEqual(group.cards[0].tags,['reference']);
+      assert(saved.next.includes(group.cards[0].id));
+      const reopened = await openToolbar();
+      await reopened.getByText('Saved in From toolbar').waitFor();
+      assert(await reopened.getByLabel('Already in Next').isDisabled());
+      assert.equal(await reopened.locator('#destination').inputValue(),group.id);
+
     }
   } finally {
     await context.close();

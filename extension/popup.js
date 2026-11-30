@@ -1,32 +1,99 @@
 import {access} from './db.js';
-import {collection,makeCard,web,addNext} from './model.js';
-import {notify} from './ui.js';
-const $=s=>document.querySelector(s);
-const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
-$('#title').textContent=tab?.title||'';
-if(!web(tab?.url)){$('form').hidden=true;$('form').style.display='none';notify('Open a web page to save it.')}
-else {
- const state=await access(),choices=new Map();
- const nameCounts=new Map();
- for(const c of state.collections)nameCounts.set(c.name,(nameCounts.get(c.name)||0)+1);
- for(const c of state.collections){
-   const label=nameCounts.get(c.name)>1?c.name+' · '+c.id:c.name;
-   choices.set(label,c.id);$('#groups').append(new Option(label));
- }
- $('#name').value=[...choices].find(([,id])=>id===state.recent)?.[0]||choices.keys().next().value||'';
- const copies=state.collections.filter(c=>c.cards.some(x=>x.url===tab.url));
- if(copies.length)$('#duplicates').textContent='Already saved in '+copies.map(c=>c.name).join(', ')+'.';
- $('#name').focus();$('#name').select();
- $('form').onsubmit=async e=>{e.preventDefault();try{
-   const name=$('#name').value.trim();if(!name)return notify('Enter a collection name.');
-   await access(s=>{
-     let c=choices.has(name)?s.collections.find(x=>x.id===choices.get(name)):s.collections.find(x=>x.name===name);
-     if(!c&&choices.has(name))throw Error('Collection removed. Reopen this panel.');
-     if(!c){c=collection(name);s.collections.push(c)}
-     let x=c.cards.find(x=>x.url===tab.url);
-     if(!x){x=makeCard(tab.url,tab.title,'',tab.favIconUrl);c.cards.push(x);c.modified=Date.now()}
-     x.tags=[...new Set([...(x.tags||[]),...$('#tags').value.split(',').map(t=>t.trim()).filter(Boolean)])];
-     if($('#next').checked)addNext(s,[x.id]);s.recent=c.id;
-   });window.close();
- }catch(err){notify(err.message)}};
+import {collection, makeCard, web, addNext, tabTags} from './model.js';
+
+const $ = selector => document.querySelector(selector);
+const form = $('form'), destination = $('#destination'), name = $('#new-name');
+const feedback = $('#feedback'), tags = $('#tags'), next = $('#next');
+$('#open-domy').onclick = () => chrome.tabs.create({url:chrome.runtime.getURL('index.html')});
+
+async function init() {
+  const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
+  if (!web(tab?.url)) {
+    feedback.textContent = 'Open a web page to save it to a collection.';
+    return;
+  }
+  $('#host').textContent = new URL(tab.url).hostname;
+  $('#page-title').textContent = tab.title || tab.url;
+  const icon = new URL(chrome.runtime.getURL('/_favicon/'));
+  icon.searchParams.set('pageUrl',tab.url);
+  icon.searchParams.set('size','32');
+  $('#icon').onload = () => { $('#icon').hidden = false; };
+  $('#icon').src = icon.href;
+
+  const state = await access();
+  const copies = state.collections.filter(c => c.cards.some(x => x.url === tab.url));
+  const queued = new Set(state.next);
+  const alreadyQueued = copies.some(c => c.cards.some(x => x.url === tab.url && queued.has(x.id)));
+  for (const c of state.collections) destination.add(new Option(c.name,c.id));
+  destination.add(new Option('＋ New collection…',''));
+  destination.value = copies.find(c => c.id === state.recent)?.id ?? copies[0]?.id ??
+    state.collections.find(c => c.id === state.recent)?.id ?? state.collections[0]?.id ?? '';
+  next.checked = next.disabled = alreadyQueued;
+  if (alreadyQueued) $('#queue-label').textContent = 'Already in Next';
+
+  let chosenTags = new Set();
+  function updateDestination() {
+    const group = state.collections.find(c => c.id === destination.value);
+    const saved = group?.cards.find(x => x.url === tab.url);
+    name.hidden = Boolean(group);
+    name.required = !group;
+    $('#copies').textContent = copies.length ? 'Saved in ' + copies.map(c => c.name).join(', ') : '';
+    $('#copies').hidden = !copies.length;
+    $('#save').textContent = saved ? 'Done' : group ? 'Save to ' + group.name : 'Create collection & save';
+    chosenTags = new Set();
+    tags.value = '';
+    $('#tag-editor summary').textContent = saved?.tags?.length ? 'Tags · ' + saved.tags.join(', ') : 'Add tags';
+    const suggestions = $('#suggestions');
+    suggestions.replaceChildren();
+    for (const tag of tabTags(state)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = tag;
+      button.disabled = Boolean(saved?.tags?.includes(tag));
+      button.setAttribute('aria-pressed',String(button.disabled));
+      button.onclick = () => {
+        if (chosenTags.has(tag)) chosenTags.delete(tag); else chosenTags.add(tag);
+        button.setAttribute('aria-pressed',String(chosenTags.has(tag)));
+      };
+      suggestions.append(button);
+    }
+  }
+  destination.onchange = () => { updateDestination(); if (!name.hidden) name.focus(); };
+  updateDestination();
+  form.hidden = false;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    $('#save').disabled = true;
+    try {
+      await access(s => {
+        let c = s.collections.find(group => group.id === destination.value);
+        if (!c) {
+          if (destination.value) throw Error('Collection removed. Reopen this popup.');
+          const title = name.value.trim();
+          if (!title) throw Error('Enter a collection name.');
+          if (s.collections.some(group => group.name === title)) throw Error('This collection already exists. Choose it from the list.');
+          c = collection(title);
+          s.collections.push(c);
+        }
+        let x = c.cards.find(card => card.url === tab.url);
+        if (!x) {
+          x = makeCard(tab.url,tab.title,'',tab.favIconUrl);
+          c.cards.push(x);
+          c.modified = Date.now();
+        }
+        const additions = [...chosenTags,...tags.value.split(',').map(t => t.trim()).filter(Boolean)];
+        if (additions.length) {
+          x.tags = [...new Set([...(x.tags || []),...additions])];
+          c.modified = Date.now();
+        }
+        if (next.checked && !next.disabled) addNext(s,[x.id]);
+        s.recent = c.id;
+      });
+      window.close();
+    } catch (error) {
+      feedback.textContent = error.message;
+      $('#save').disabled = false;
+    }
+  };
 }
+init().catch(error => { feedback.textContent = error.message; });

@@ -19,6 +19,10 @@ If you already use DOMY from another folder, export your backup first. After loa
 
 For a Git installation, run `git pull --ff-only` in the clone and open a new tab. For a ZIP installation, export a backup and replace the extension files in the same folder. Open a new tab, or click **Reload** on the extension in Brave. When switching folders, export a fresh backup before switching, restore it into the new installation and verify your collections before disabling the old copy.
 
+## Save from the toolbar
+
+Pin DOMY from the browser’s Extensions menu. On any web page, click its checkmark icon, choose a collection and save. Expand **Add tags** or select **Add link to Next** if needed. Reopening the popup shows where that URL is already saved.
+
 ## Organize your links
 
 - Choose Grid, Cards, List or Compact and filter by tag or collection color.

@@ -1,1 +1,30 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><title>Save in DOMY</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="popup.css"><body><div class="brand"><i class="mark"></i>DOMY</div><h2>Save page</h2><p id="title"></p><form><label for="name">Collection</label><input id="name" list="groups" required autocomplete="off" placeholder="Choose or create a collection"><datalist id="groups"></datalist><label for="tags">Tab tags</label><input id="tags" placeholder="Separate tags with commas"><p id="duplicates"></p><label><input id="next" type="checkbox"> Also add to Next</label><button class="primary">Save tab</button></form><output role="status"></output><script type="module" src="popup.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Save to DOMY</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="mast"><div class="brand"><i class="mark" aria-hidden="true"></i>DOMY</div><button id="open-domy" type="button">Open collections ↗</button></div>
+  <section class="page-preview" aria-label="Current page">
+    <div id="site"><img id="icon" alt="" hidden><span id="host"></span></div>
+    <h1 id="page-title">Save current page</h1>
+  </section>
+  <form hidden>
+    <label for="destination">Collection</label>
+    <select id="destination"></select>
+    <input id="new-name" aria-label="New collection name" placeholder="New collection name" maxlength="160" hidden>
+    <small id="copies" hidden></small>
+    <details id="tag-editor"><summary>Add tags</summary>
+      <input id="tags" aria-label="New tags, separated by commas" placeholder="New tags, separated by commas">
+      <div id="suggestions" aria-label="Existing tags"></div>
+    </details>
+    <label class="queue"><input type="checkbox" id="next"><span id="queue-label">Add link to Next</span></label>
+    <button class="primary" id="save">Save link</button>
+  </form>
+  <p id="feedback" role="status"></p>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
