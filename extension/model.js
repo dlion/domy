@@ -99,6 +99,17 @@ export function normalizeWorkspace(s) {
 }
 
 // Keep the original when a move would collide with a saved URL.
+export function moveDestinations(groups, ids) {
+  const selectedUrls = new Set();
+  for (const group of groups) for (const card of group.cards)
+    if (ids.has(card.id)) selectedUrls.add(card.url);
+  return groups.filter(group => {
+    const present = new Set(group.cards.map(card => card.url));
+    for (const url of selectedUrls) if (!present.has(url)) return true;
+    return false;
+  });
+}
+
 export function moveCards(s, ids, to) {
   const urls = new Set(to.cards.map(x=>x.url));
   let moved = 0, skipped = 0;

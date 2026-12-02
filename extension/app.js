@@ -1,6 +1,6 @@
 import {hierarchy,setParent,trashBranch,restoreBranch,moveSibling} from './hierarchy.js';
 import {access,onUpdate} from './db.js';
-import {collection,makeCard,convertToby,validate,matches,web,tabTags,byUrl,moveCards,addNext,normalizeWorkspace,completeNext,undoCompletion,updateLink} from './model.js';
+import {collection,makeCard,convertToby,validate,matches,web,tabTags,byUrl,moveDestinations,moveCards,addNext,normalizeWorkspace,completeNext,undoCompletion,updateLink} from './model.js';
 import {el,btn,select,input,notify,ask} from './ui.js';
 const $=s=>document.querySelector(s);
 const names={home:'Collections',starred:'Starred',next:'Next',dups:'Duplicates',trash:'Trash'};
@@ -20,10 +20,12 @@ function nav(p){filterFolds.clear();focusedCollection='';page=p;selecting=false;
 function pick(options,value,label,fn){
   const n=select(options,value);n.setAttribute('aria-label',label);n.title=label;n.onchange=()=>Promise.resolve(fn(n.value)).catch(e=>notify(e.message));return n;
 }
-async function destination(title,groups=state.collections){
+async function destination(title,groups=state.collections,accent=null){
+  if(accent)$('#editor').style.setProperty('--dialog-tint',accent);
   const allowed=new Set(groups.map(c=>c.id));
   groups=tree.ordered.filter(c=>allowed.has(c.id));
   const sel=select([...groups.map(c=>[c.id,tree.path(c)]),['new','＋ New collection']],groups.find(c=>c.id===state.recent)?.id||groups[0]?.id||'new');
+  sel.className='destination-picker';sel.setAttribute('aria-label','Destination collection');
   const name=input('New collection name');const update=()=>{name.hidden=sel.value!=='new';name.required=!name.hidden};sel.onchange=update;update();
   if(!await ask(title,sel,name))return;
   return s=>{
@@ -45,8 +47,9 @@ async function saveTabs(items,close=false,target=null,tags=[]){
   notify('Saved '+added+' · already saved '+(items.length-added)+(close?' · closed '+closed:''));
 }
 async function move(ids){
-  const candidates=state.collections.filter(c=>!c.cards.some(x=>ids.has(x.id)));
-  const dest=await destination('Move to collection',candidates);if(!dest)return;
+  const candidates=moveDestinations(state.collections,ids);
+  const sources=state.collections.filter(c=>c.cards.some(x=>ids.has(x.id)));
+  const dest=await destination('Move to collection',candidates,sources.length===1?tint(sources[0]):null);if(!dest)return;
   let result,target;
   await change(s=>{target=dest(s);result=moveCards(s,ids,target);chosen.clear();selecting=false});
   if(result.moved&&!candidates.some(c=>c.id===target.id))await jump(target.id);
@@ -57,11 +60,11 @@ async function enqueue(ids){
   notify(added?'Added to Next':'Already in Next');
 }
 async function discard(ids,group=false){await change(s=>{
-  const removed=new Set(ids);
+  const removed=new Set(ids), locations=hierarchy(s.collections);
   if(group)for(const id of ids){
     for(const c of trashBranch(s,id))for(const x of c.cards)removed.add(x.id);
   }
-  else for(const c of s.collections)c.cards=c.cards.filter((x,i)=>{if(!ids.has(x.id))return true;s.trash.push({kind:'card',value:x,parent:c.id,parentName:c.name,index:i});c.modified=Date.now();return false});
+  else for(const c of s.collections)c.cards=c.cards.filter((x,i)=>{if(!ids.has(x.id))return true;s.trash.push({kind:'card',value:x,parent:c.id,parentName:c.name,sourcePath:locations.path(c),index:i});c.modified=Date.now();return false});
   if(s.next.some(id=>removed.has(id))){
     const removedUrls=new Map(), replacements=new Map();
     for(const entry of s.trash){
@@ -88,13 +91,24 @@ async function openCards(items){
   const active=(await chrome.tabs.query({active:true,currentWindow:true}))[0];
   for(const [i,x] of valid.entries())await chrome.tabs.create({url:x.url,active:valid.length===1,index:active.index+i+1});
 }
-function nextIcon(filled=false){
+const iconPaths={
+ home:'M2 5h5l1-2h6v10H2z',
+ dups:'M6 5h8v9H6z M3 11H2V2h9v1',
+ trash:'M2 4h12 M6 4V2h4v2 M4 4l1 10h6l1-10 M7 6v5 M9 6v5',
+ starred:'M8 1.5l2 4.1 4.5.7-3.2 3.2.7 4.5-4-2.1-4 2.1.7-4.5-3.2-3.2 4.5-.7z',
+ next:'M4 2h8v12l-4-3-4 3z'
+};
+function glyph(name,filled=false){
   const ns='http://www.w3.org/2000/svg';
   const svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
   svg.setAttribute('viewBox','0 0 16 16');svg.setAttribute('width','15');svg.setAttribute('height','15');
   svg.setAttribute('aria-hidden','true');
-  path.setAttribute('d','M4 2h8v12l-4-3-4 3z');path.setAttribute('stroke','currentColor');
+  path.setAttribute('d',iconPaths[name]);path.setAttribute('stroke-linejoin','round');path.setAttribute('stroke','currentColor');
   path.setAttribute('fill',filled?'currentColor':'none');svg.append(path);return svg;
+}
+function iconAction(label,name,fn){
+ const button=btn('',fn,'icon-action');
+ button.title=label;button.setAttribute('aria-label',label);button.append(glyph(name));return button;
 }
 function actions(entries,label='Collection actions'){const d=el('details');const sm=el('summary','•••');sm.setAttribute('aria-label',label);const box=el('div','','actions');
   for(const [name,fn] of entries)box.append(btn(name,()=>{d.open=false;return fn()}));d.append(sm,box);return d}
@@ -267,7 +281,7 @@ function row(x,c){
     link.setAttribute('aria-pressed',String(chosen.has(x.id)));
   }else{
     const queued=queuedUrls.has(x.url);
-    const quick=btn('',()=>enqueue([x.id]),'queue-action');quick.append(nextIcon(queued));
+    const quick=btn('',()=>enqueue([x.id]),'queue-action');quick.append(glyph('next',queued));
     quick.disabled=queued;quick.setAttribute('aria-label',queued?'Already in Next':'Add to Next');quick.title=queued?'Already in Next':'Add to Next';
     const menu=actions([['Edit link',()=>editLink(x)],['Edit tags',()=>editTags(x)],['Move to…',()=>move(new Set([x.id]))],['Move to Trash',()=>discard(new Set([x.id]))]],'Tab actions');
     menu.className='bookmark-menu';const controls=el('div','','bookmark-controls');controls.append(quick,menu);r.append(controls);
@@ -278,7 +292,7 @@ function bulkTools(){
   const b=$('#bulk');if(!b)return;b.replaceChildren();b.hidden=!selecting;
   if(!selecting)return;
   b.append(el('strong',chosen.size+' selected'));
-  if(chosen.size){const ids=new Set(chosen);b.append(btn('Move…',()=>move(ids)),btn('Add to Next',()=>enqueue(ids)),btn('Open',()=>openCards(state.collections.flatMap(c=>c.cards).filter(x=>ids.has(x.id)))),btn('Trash',()=>discard(ids)))}
+  if(chosen.size){const ids=new Set(chosen);b.append(btn('Move…',()=>move(ids)),iconAction('Add to Next','next',()=>enqueue(ids)),btn('Open',()=>openCards(state.collections.flatMap(c=>c.cards).filter(x=>ids.has(x.id)))),iconAction('Move to Trash','trash',()=>discard(ids)))}
   b.append(btn('Done',()=>{selecting=false;chosen.clear();render()}));
 }
 
@@ -300,7 +314,9 @@ function drawShortcuts(){
      toggle.setAttribute('aria-label',(folded?'Expand ':'Collapse ')+c.name);
      line.append(toggle);
    }
-   const b=btn(c.name,()=>jump(c.id),'shortcut');b.title=tree.path(c);b.style.setProperty('--tint',tint(c));dropTarget(b,c);line.append(b);list.append(line);
+   const selected=page==='home'&&focusedCollection===c.id;
+   const b=btn(c.name,()=>selected?nav('home'):jump(c.id),'shortcut');
+   b.setAttribute('aria-pressed',String(selected));b.title=tree.path(c);b.style.setProperty('--tint',tint(c));dropTarget(b,c);line.append(b);list.append(line);
  }
 }
 async function addTo(c){
@@ -330,7 +346,7 @@ function groupView(c){
  const star=btn(c.star?'★':'☆',()=>change(s=>{const g=locate(s,c.id);if(g)g.star=!g.star}),'collection-icon');
  star.title=c.star?'Remove from Starred':'Add to Starred';
  star.setAttribute('aria-label',star.title);star.setAttribute('aria-pressed',String(c.star));
- const queue=btn('',()=>enqueue(c.cards.map(x=>x.id)),'collection-icon');queue.append(nextIcon());
+ const queue=btn('',()=>enqueue(c.cards.map(x=>x.id)),'collection-icon');queue.append(glyph('next'));
  queue.title='Add all '+c.cards.length+' direct links to Next';
  queue.setAttribute('aria-label',queue.title);
  const tools=bar(star,...(c.cards.length?[queue]:[]),actions([
@@ -390,7 +406,7 @@ function render(){
  queuedUrls=new Set(state.collections.flatMap(c=>c.cards.filter(x=>queuedIds.has(x.id)).map(x=>x.url)));
  $('#create').hidden=page!=='home';
  $('#heading').textContent=names[page];$('#counts').textContent=state.collections.length+' collections · '+count(state)+' saved tabs';
- $('#nav').replaceChildren(...Object.entries(names).map(([k,v])=>{const button=btn(v,()=>nav(k),page===k?'active':'');if(k==='next'||k==='starred'){const icon=k==='next'?nextIcon():el('span','☆ ');icon.setAttribute('aria-hidden','true');button.prepend(icon)}return button}));
+ $('#nav').replaceChildren(...Object.entries(names).map(([k,v])=>{const button=btn(v,()=>nav(k),page===k?'active':'');button.prepend(glyph(k));return button}));
  if(focusedCollection&&page==='home'){const c=locate(state,focusedCollection);$('#heading').textContent=tree.path(c);$('#counts').textContent=c.cards.length+' saved tabs'}
  drawShortcuts();
  const tagNav=$('#tag-nav'),tags=tabTags(state);tagNav.replaceChildren();
@@ -434,10 +450,7 @@ function renderNext(out){
  }}
 }
 function trashCopyButton(c,x){
- const b=btn('🗑',()=>discard(new Set([x.id])),'trash-copy-icon');
- b.title='Move copy from '+c.name+' to Trash';
- b.setAttribute('aria-label',b.title);
- return b;
+ return iconAction('Move copy from '+tree.path(c)+' to Trash','trash',()=>discard(new Set([x.id])));
 }
 function renderDuplicates(out){
  const sets=[...byUrl(state.collections)].filter(([,copies])=>copies.length>1);
@@ -460,11 +473,23 @@ async function purge(ids){
 function renderTrash(out){
  $('#counts').textContent=state.trash.length+' items in Trash';
  if(state.trash.length)$('#tools').append(btn('Empty Trash ('+state.trash.length+')…',()=>purge(new Set(state.trash.map(t=>t.value.id))),'danger-link'));
+ const groups=[...state.collections];
+ for(const item of state.trash)if(item.kind==='group')
+   groups.push(item.value,...(item.children||[]).map(child=>child.value));
+ const locations=hierarchy(groups);
  for(const t of [...state.trash].reverse()){
-   const g=t.kind==='group',v=t.value;
-   out.append(itemLine(g?v.name:v.title,g?'Collection · '+v.cards.length+' direct tabs'+(t.children?.length?' · '+t.children.length+' subcollections':''):t.parentName+' · '+domain(v.url),
-     g?el('span','▤','favicon'):favicon(v.url,v.icon),btn('Restore',()=>restoreItem(v.id),'quiet'),
-     btn('Delete permanently…',()=>purge(new Set([v.id])),'danger-link')));
+   const group=t.kind==='group',v=t.value;
+   const source=group?v:locations.byId.get(t.parent);
+   const path=t.sourcePath||(source?locations.path(source):t.parentName);
+   const line=itemLine(group?path:v.title,group?'Collection · '+v.cards.length+' direct tabs'+(t.children?.length?' · '+t.children.length+' subcollections':''):path,
+     group?glyph('home'):favicon(v.url,v.icon),btn('Restore',()=>restoreItem(v.id),'quiet'),
+     btn('Delete permanently…',()=>purge(new Set([v.id])),'danger-link'));
+   if(!group){
+     const address=el(web(v.url)?'a':'span',v.url,'trashed-url');
+     if(web(v.url)){address.href=v.url;address.target='_blank';address.rel='noopener noreferrer'}
+     line.querySelector('.item-label').append(address);
+   }
+   out.append(line);
  }
 }
 let tabsRevision=0;
@@ -544,7 +569,13 @@ needle.oninput=findResults;
 finder.onkeydown=e=>{const rows=[...$('#results').querySelectorAll('button')],i=rows.indexOf(document.activeElement);
  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();rows[Math.max(0,Math.min(rows.length-1,i+(e.key==='ArrowDown'?1:-1)))]?.focus()}
  if(e.key==='Enter'&&document.activeElement===needle){e.preventDefault();rows[0]?.click()}};
-$('#dismiss').onclick=()=>finder.close();$('#find').onclick=find;$('#create').onclick=()=>newGroup().catch(e=>notify(e.message));
+$('#dismiss').onclick=()=>finder.close();
+finder.addEventListener('click',event=>{
+ if(event.target!==finder)return;
+ const rect=finder.getBoundingClientRect();
+ if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)finder.close();
+});
+$('#find').onclick=find;$('#create').onclick=()=>newGroup().catch(e=>notify(e.message));
 document.addEventListener('keydown',e=>{if((e.key==='/'||((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'))&&!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName)&&!document.querySelector('dialog[open]')){e.preventDefault();find()}});
 document.addEventListener('click',e=>{for(const d of document.querySelectorAll('details[open]'))if(!d.contains(e.target))d.open=false});
 document.addEventListener('drop',()=>document.body.classList.remove('dragging'));

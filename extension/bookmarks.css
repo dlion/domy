@@ -208,3 +208,15 @@
 #nav svg{margin-inline-end:5px}
 .bookmark-site .completion-mark{position:relative;z-index:2;pointer-events:auto}
 #shortcuts .shortcut:hover,#shortcuts .shortcut:focus-visible{background:color-mix(in srgb,var(--tint) 18%,var(--paper))}
+#shortcuts .shortcut[aria-pressed=true]{background:color-mix(in srgb,var(--tint) 23%,var(--paper));box-shadow:inset 3px 0 var(--tint);font-weight:650}
+#finder :focus-visible,#find:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#finder #dismiss{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:50%;background:var(--hover);font:20px/1 system-ui}
+#editor :is(select,input){accent-color:var(--dialog-tint,var(--accent))}
+#editor :is(select,input):focus{outline:2px solid var(--dialog-tint,var(--accent));outline-offset:2px}
+#editor .primary{background:var(--dialog-tint,var(--ink));color:var(--paper)}
+.trashed-url{display:block;color:var(--muted);overflow-wrap:anywhere;font-size:12px}
+.icon-action{display:inline-grid;place-items:center;min-width:28px;min-height:28px;background:transparent;color:inherit}
+.items.grid,.items.card{align-items:stretch;grid-auto-rows:1fr}
+.items.grid .entry,.items.card .entry{align-content:start;height:100%}
+#editor:has(.destination-picker) .primary{background:var(--ink);color:var(--paper);border:2px solid var(--dialog-tint,var(--accent))}
+#editor:has(.destination-picker) .destination-picker{border-inline-start:3px solid var(--dialog-tint,var(--accent))}

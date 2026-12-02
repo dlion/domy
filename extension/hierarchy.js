@@ -31,11 +31,12 @@ export function trashBranch(s, id) {
   const index = s.collections.findIndex(c => c.id === id);
   if (index < 0) return [];
   const value = s.collections[index], children = [];
+  const sourcePath = hierarchy(s.collections).path(value);
   s.collections = s.collections.filter((c, i) => {
     if (c.parentId === id) children.push({value:c, index:i});
     return c.id !== id && c.parentId !== id;
   });
-  s.trash.push({kind:'group', value, index, children});
+  s.trash.push({kind:'group', value, index, children, sourcePath});
   return [value, ...children.map(entry => entry.value)];
 }
 

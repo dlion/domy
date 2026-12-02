@@ -59,3 +59,16 @@ it('editing a queued link preserves its identity, tags and completion history ca
   assert.deepEqual(s.completed,[]);
   assert.deepEqual(s.next,[x.id]);
 });
+
+it('offers a partial move into a source collection only if a selected URL can be added', async()=>{
+  const {moveDestinations}=await import('../extension/model.js');
+  const s=initial(),a=collection('December'),b=collection('For later'),c=collection('To Read');
+  s.collections=[a,b,c];
+  const x=makeCard('https://example.org/a','A'),y=makeCard('https://example.org/b','B');
+  a.cards.push(x);b.cards.push(y);c.cards.push(makeCard(x.url,'Copy'));
+  assert.deepEqual(moveDestinations(s.collections,new Set([x.id])),[b]);
+  const ids=new Set([x.id,y.id]);
+  assert.deepEqual(moveDestinations(s.collections,ids),[a,b,c]);
+  assert.deepEqual(moveCards(s,ids,b),{moved:1,skipped:0});
+  assert.deepEqual(b.cards,[y,x]);
+});
