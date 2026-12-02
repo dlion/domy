@@ -220,3 +220,57 @@
 .items.grid .entry,.items.card .entry{align-content:start;height:100%}
 #editor:has(.destination-picker) .primary{background:var(--ink);color:var(--paper);border:2px solid var(--dialog-tint,var(--accent))}
 #editor:has(.destination-picker) .destination-picker{border-inline-start:3px solid var(--dialog-tint,var(--accent))}
+
+#heading>svg {
+  width:.64em;
+  height:.64em;
+  margin-inline-end:.28em;
+  vertical-align:.02em;
+  color:var(--muted);
+}
+.toolbar {
+  gap:10px;
+}
+.toolbar :is(select, summary) {
+  border:1px solid transparent;
+}
+.toolbar :is(select, summary):focus-visible {
+  outline:2px solid var(--accent);
+  outline-offset:1px;
+}
+.toolbar:has(.filters[open]) {
+  position:relative;
+  z-index:8;
+}
+.selectable-entry {
+  cursor:pointer;
+}
+.selectable-entry .bookmark-title::after {
+  content:none;
+}
+.selectable-entry .selection-marker {
+  grid-area:grip;
+  width:12px;
+  height:12px;
+  margin-inline:auto;
+  border:1px solid var(--muted);
+  border-radius:3px;
+  pointer-events:none;
+}
+.selectable-entry.selected .selection-marker {
+  background:var(--link-ink);
+  border-color:var(--link-ink);
+}
+.selectable-entry .bookmark-tags,
+.selectable-entry .completion-mark {
+  pointer-events:none;
+}
+.selectable-entry .bookmark-tag:hover {
+  background:transparent;
+}
+.open-copies {
+  flex:none;
+  color:var(--muted);
+  font-size:11px;
+  font-variant-numeric:tabular-nums;
+}

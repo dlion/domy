@@ -95,6 +95,20 @@ const crypto = require('node:crypto');
       await page.locator('#nav').getByRole('button',{name:'Trash'}).click();
       await page.locator('.trashed-url[href]').first().waitFor();
       await page.locator('#nav').getByRole('button',{name:'Collections',exact:true}).click();
+      await page.getByRole('button',{name:'Select tabs',exact:true}).click();
+      const completedRow=page.locator('.selectable-entry').filter({has:page.locator('.completion-mark')}).first();
+      const doneMark=await completedRow.locator('.completion-mark').boundingBox();
+      await page.mouse.click(doneMark.x+doneMark.width/2,doneMark.y+doneMark.height/2);
+      assert.equal(await completedRow.getByRole('button',{name:'The Go Blog'}).getAttribute('aria-pressed'),'true');
+      const taggedRow=page.locator('.selectable-entry').filter({has:page.locator('.bookmark-tag')}).first();
+      const tagMark=await taggedRow.locator('.bookmark-tag').first().boundingBox();
+      await page.mouse.click(tagMark.x+tagMark.width/2,tagMark.y+tagMark.height/2);
+      assert.equal(await page.locator('#bulk strong').textContent(),'2 selected');
+      await page.locator('.filters > summary').click();
+      await page.getByLabel('Filter by tag').click();
+      await page.keyboard.press('Escape');
+      await page.locator('.filters > summary').click();
+      await page.locator('#bulk').getByRole('button',{name:'Done',exact:true}).click();
       const readState = p => p.evaluate(async () => (await import('./db.js')).access());
       const expected = await readState(page);
       await page.getByText('Import & backup',{exact:true}).click();
@@ -146,12 +160,14 @@ const crypto = require('node:crypto');
       assert.equal(await reopened.locator('#destination').inputValue(),group.id);
       await target.bringToFront();
       const parent = target.locator('article').filter({has:target.getByRole('button',{name:'From toolbar',exact:true})});
-      await parent.locator('summary[aria-label="Collection actions"]').click();
       await parent.getByRole('button',{name:'New subcollection'}).click();
       await target.getByPlaceholder('Collection name').fill('Programming');
       await target.locator('#editor').getByRole('button',{name:'Save',exact:true}).click();
       const pathLabel = target.locator('[data-path="From toolbar › Programming"]');
       await pathLabel.waitFor();
+      await pathLabel.locator('summary[aria-label="Collection actions"]').click();
+      assert.equal(await pathLabel.getByRole('button',{name:/Open .*tabs/}).count(),0);
+      await pathLabel.locator('summary[aria-label="Collection actions"]').click();
       await parent.locator('summary[aria-label="Collection actions"]').click();
       await parent.getByRole('button',{name:'Move to Trash',exact:true}).last().click();
       await pathLabel.waitFor({state:'detached'});
@@ -159,6 +175,15 @@ const crypto = require('node:crypto');
       await target.locator('.item-line').filter({hasText:'From toolbar'}).getByRole('button',{name:'Restore',exact:true}).click();
       await target.locator('#nav').getByRole('button',{name:'Collections'}).click();
       await pathLabel.waitFor();
+      const duplicate=await context.newPage();
+      await duplicate.route('https://example.test/**',route=>route.fulfill({
+        contentType:'text/html',body:'<title>Toolbar fixture copy</title>'
+      }));
+      await duplicate.goto('https://example.test/article');
+      await target.bringToFront();
+      await target.locator('#open .open-copies').filter({hasText:'×2'}).waitFor();
+      assert.equal(await target.locator('#open .live').count(),1);
+
 
 
     }

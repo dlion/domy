@@ -93,6 +93,7 @@ async function openCards(items){
 }
 const iconPaths={
  home:'M2 5h5l1-2h6v10H2z',
+ subcollection:'M2 5h5l1-2h6v10H2z M8 6.5v5 M5.5 9h5',
  dups:'M6 5h8v9H6z M3 11H2V2h9v1',
  trash:'M2 4h12 M6 4V2h4v2 M4 4l1 10h6l1-10 M7 6v5 M9 6v5',
  starred:'M8 1.5l2 4.1 4.5.7-3.2 3.2.7 4.5-4-2.1-4 2.1.7-4.5-3.2-3.2 4.5-.7z',
@@ -228,9 +229,10 @@ function visibleCards(c){
   if(!query&&!tag)return c.cards;
   return c.cards.filter(x=>(!tag||x.tags?.includes(tag))&&(!query||matches(x.title,tree.path(c)+' '+x.url,query)));
 }
-function bookmarkTags(tags, limit){
+function bookmarkTags(tags, limit, passive){
   const group=el('div','','bookmark-tags');
   function filterButton(tag){
+    if(passive)return el('span',tag,'bookmark-tag');
     const control=btn(tag,()=>filterTag(tag),'bookmark-tag');
     control.setAttribute('aria-label','Filter by '+tag);
     control.title=tag;
@@ -238,7 +240,8 @@ function bookmarkTags(tags, limit){
   }
   for(const tag of tags.slice(0,limit))group.append(filterButton(tag));
   const rest=tags.slice(limit);
-  if(rest.length){
+  if(rest.length&&passive)group.append(el('span','+'+rest.length,'bookmark-tag-count'));
+  else if(rest.length){
     const overflow=actions(rest.map(tag=>[tag,()=>filterTag(tag)]),'Show '+rest.length+' more tags');
     overflow.className='tag-overflow';
     overflow.querySelector('summary').textContent='+'+rest.length;
@@ -251,15 +254,22 @@ function row(x,c){
   const grip=el('span','⠿','move-grip');
   grip.title='Drag to another collection';
   grip.setAttribute('aria-label','Drag to another collection');
-  draggable(grip,'saved',x.id);
+  if(selecting){
+    r.classList.add('selectable-entry');
+    grip.textContent='';
+    grip.className='selection-marker';
+    grip.removeAttribute('title');
+    grip.removeAttribute('aria-label');
+    grip.setAttribute('aria-hidden','true');
+  }else draggable(grip,'saved',x.id);
   r.append(grip);
-  const link=btn(x.title,()=>selecting?toggle():openCards([x]),'bookmark-title');
+  const link=btn(x.title,()=>{if(!selecting)return openCards([x])},'bookmark-title');
   link.title=x.title+'\n'+x.url;
   const site=el('span','','bookmark-site');
   site.append(favicon(x.url,x.icon),el('span',domain(x.url),'hostname'));
   r.append(link,site);
   if(state.view==='card'&&x.note?.trim())r.append(el('p',x.note,'bookmark-note'));
-  if(x.tags?.length)r.append(bookmarkTags(x.tags,4));
+  if(x.tags?.length)r.append(bookmarkTags(x.tags,4,selecting));
   function toggle(){
     if(chosen.has(x.id))chosen.delete(x.id);else chosen.add(x.id);
     link.setAttribute('aria-pressed',String(chosen.has(x.id)));
@@ -268,7 +278,7 @@ function row(x,c){
   }
   const completion=completedByRef.get(x.id)||completedByUrl.get(x.url);
   if(completion){
-    const status=btn('✓ Done',()=>{
+    const status=selecting?el('span','✓ Done','completion-mark'):btn('✓ Done',()=>{
       nav('next');
       const target=document.getElementById('completed-'+completion.id);
       target?.focus({preventScroll:true});target?.scrollIntoView({block:'center'});
@@ -277,6 +287,7 @@ function row(x,c){
     site.append(status);
   }
   if(selecting){
+    r.onclick=toggle;
     r.classList.toggle('selected',chosen.has(x.id));
     link.setAttribute('aria-pressed',String(chosen.has(x.id)));
   }else{
@@ -349,10 +360,10 @@ function groupView(c){
  const queue=btn('',()=>enqueue(c.cards.map(x=>x.id)),'collection-icon');queue.append(glyph('next'));
  queue.title='Add all '+c.cards.length+' direct links to Next';
  queue.setAttribute('aria-label',queue.title);
- const tools=bar(star,...(c.cards.length?[queue]:[]),actions([
+ const tools=bar(star,...(c.parentId?[]:[iconAction('New subcollection','subcollection',()=>edit(null,c.id))]),...(c.cards.length?[queue]:[]),actions([
   ['Add a link…',()=>addTo(c)],
-  ...(!c.parentId?[['New subcollection',()=>edit(null,c.id)]]:[]),
-  ['Edit collection',()=>edit(c)],['Open '+c.cards.length+' direct tabs',()=>openCards(c.cards)],
+  ['Edit collection',()=>edit(c)],
+  ...(c.cards.some(x=>web(x.url))?[['Open direct tabs',()=>openCards(c.cards)]]:[]),
   ...[-1,1].filter(step=>state.sort==='manual'&&siblings[position+step]).map(step=>[step<0?'Move up':'Move down',()=>change(s=>{s.sort='manual';moveSibling(s.collections,c.id,step)})]),
   ['Move to Trash',()=>discard(new Set([c.id]),true)]
  ]));
@@ -405,7 +416,7 @@ function render(){
  const queuedIds=new Set(state.next);
  queuedUrls=new Set(state.collections.flatMap(c=>c.cards.filter(x=>queuedIds.has(x.id)).map(x=>x.url)));
  $('#create').hidden=page!=='home';
- $('#heading').textContent=names[page];$('#counts').textContent=state.collections.length+' collections · '+count(state)+' saved tabs';
+ $('#heading').textContent=names[page];if(page==='home'&&!focusedCollection)$('#heading').prepend(glyph('home'));$('#counts').textContent=state.collections.length+' collections · '+count(state)+' saved tabs';
  $('#nav').replaceChildren(...Object.entries(names).map(([k,v])=>{const button=btn(v,()=>nav(k),page===k?'active':'');button.prepend(glyph(k));return button}));
  if(focusedCollection&&page==='home'){const c=locate(state,focusedCollection);$('#heading').textContent=tree.path(c);$('#counts').textContent=c.cards.length+' saved tabs'}
  drawShortcuts();
@@ -501,12 +512,29 @@ async function updateTabs(){
  const o=$('#open');o.replaceChildren();
  if(!tabs.length){o.append(el('p','Open a web page in this window to save it.','empty'));return}
  o.append(el('p','Drag a tab to a collection.','hint'));
- for(const t of tabs){
-  const b=btn('',()=>state.collections.length===1?saveTabs([t],false,state.collections[0].id):saveTabs([t]),'live');
-  b.title='Drag or click to save '+t.title;const label=el('span','','rowtext');
-  label.append(el('span',t.title,'tab-title'),el('span',domain(t.url),'meta'));b.append(favicon(t.url,t.favIconUrl),label,el('span','⠿','grip'));draggable(b,'open',t.id);o.append(b)
+ const byAddress=new Map();
+ for(const tab of tabs){
+   const existing=byAddress.get(tab.url);
+   if(existing)existing.count++;
+   else byAddress.set(tab.url,{tab,count:1});
  }
- o.append(btn('Save window · '+tabs.length,()=>saveTabs([...tabs]),'session'),btn('Save and close…',()=>saveTabs([...tabs],true),'text-btn'));
+ for(const {tab,count} of byAddress.values()){
+   const button=btn('',()=>state.collections.length===1?saveTabs([tab],false,state.collections[0].id):saveTabs([tab]),'live');
+   button.title='Drag or click to save '+(tab.title||tab.url)+(count>1?' · '+count+' open copies':'');
+   const label=el('span','','rowtext');
+   label.append(el('span',tab.title||domain(tab.url),'tab-title'),el('span',domain(tab.url),'meta'));
+   button.append(favicon(tab.url,tab.favIconUrl),label);
+   if(count>1){
+     const copies=el('span','×'+count,'open-copies');
+     copies.title=count+' tabs with this URL';copies.setAttribute('aria-label',copies.title);
+     button.append(copies);
+   }
+   button.append(el('span','⠿','grip'));
+   draggable(button,'open',tab.id);o.append(button);
+ }
+ const unique=[...byAddress.values()].map(({tab})=>tab);
+ o.append(btn('Save window · '+unique.length,()=>saveTabs(unique),'session'),
+   btn('Save and close…',()=>saveTabs([...tabs],true),'text-btn'));
 }
 
 let tabsTimer;
