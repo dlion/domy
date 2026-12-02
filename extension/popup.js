@@ -1,10 +1,10 @@
 import {hierarchy} from './hierarchy.js';
 import {access} from './db.js';
-import {collection, makeCard, web, addNext, tabTags} from './model.js';
+import {collection, makeCard, web, tabTags} from './model.js';
 
 const $ = selector => document.querySelector(selector);
 const form = $('form'), destination = $('#destination'), name = $('#new-name');
-const feedback = $('#feedback'), tags = $('#tags'), next = $('#next');
+const feedback = $('#feedback'), tags = $('#tags');
 $('#open-domy').onclick = () => chrome.tabs.create({url:chrome.runtime.getURL('index.html')});
 
 async function init() {
@@ -23,15 +23,11 @@ async function init() {
 
   const state = await access();
   const copies = state.collections.filter(c => c.cards.some(x => x.url === tab.url));
-  const queued = new Set(state.next);
-  const alreadyQueued = copies.some(c => c.cards.some(x => x.url === tab.url && queued.has(x.id)));
   const tree = hierarchy(state.collections);
   for (const c of tree.ordered) destination.add(new Option(tree.path(c),c.id));
   destination.add(new Option('＋ New collection…',''));
   destination.value = copies.find(c => c.id === state.recent)?.id ?? copies[0]?.id ??
     state.collections.find(c => c.id === state.recent)?.id ?? state.collections[0]?.id ?? '';
-  next.checked = next.disabled = alreadyQueued;
-  if (alreadyQueued) $('#queue-label').textContent = 'Already in Next';
 
   let chosenTags = new Set();
   function updateDestination() {
@@ -88,7 +84,6 @@ async function init() {
           x.tags = [...new Set([...(x.tags || []),...additions])];
           c.modified = Date.now();
         }
-        if (next.checked && !next.disabled) addNext(s,[x.id]);
         s.recent = c.id;
       });
       window.close();

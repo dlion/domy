@@ -1,14 +1,15 @@
 // One level of nesting. Bookmarks and Next keep their original identifiers.
 export function hierarchy(groups) {
   const byId = new Map(groups.map(c => [c.id, c]));
-  const children = new Map();
+  const children = new Map(), positions = new Map();
   for (const c of groups) {
     if (!children.has(c.parentId)) children.set(c.parentId, []);
+    positions.set(c.id,children.get(c.parentId).length);
     children.get(c.parentId).push(c);
   }
   const roots = groups.filter(c => !c.parentId);
   return {
-    byId, children,
+    byId, children, positions,
     ordered: roots.flatMap(c => [c, ...(children.get(c.id) || [])]),
     path(c) {
       const parent = byId.get(c.parentId);

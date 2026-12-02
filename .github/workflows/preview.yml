@@ -19,4 +19,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: collections-preview
-          path: docs/collections.png
+          path: docs/*.png

@@ -7,7 +7,7 @@ const names={home:'Collections',next:'Next',dups:'Duplicates',trash:'Trash'};
 let state,page='home',query='',color='',tag='',fileMode,tabs=[],chosen=new Set();
 let selecting=false, focusedCollection='', searchScope='tabs';
 let tree;
-let queuedUrls=new Set();
+let queuedUrls=new Set(), completedByRef=new Map(), completedByUrl=new Map();
 const locate=(s,id)=>s.collections.find(c=>c.id===id);
 const owner=(s,id)=>s.collections.find(c=>c.cards.some(x=>x.id===id));
 const count=s=>s.collections.reduce((n,c)=>n+c.cards.length,0);
@@ -88,25 +88,40 @@ async function openCards(items){
 function actions(entries,label='Collection actions'){const d=el('details');const sm=el('summary','•••');sm.setAttribute('aria-label',label);const box=el('div','','actions');
   for(const [name,fn] of entries)box.append(btn(name,()=>{d.open=false;return fn()}));d.append(sm,box);return d}
 const colors=[['','Indigo','#6669c7'],['Verde','Sage','#75937a'],['Blu','Ocean','#4276ac'],['Ambra','Ochre','#ad732e'],['Rosa','Rose','#b65a7a'],['Red','Red','#c54d4d']];
-const tint=c=>(colors.find(([key])=>key===c.color)||colors[0])[2];
+function inheritsColor(c){
+  return Boolean(c.parentId && (c.inheritColor ?? !c.color));
+}
+const colorKey=c=>inheritsColor(c)?tree.byId.get(c.parentId)?.color||'':c.color;
+const tint=c=>(colors.find(([key])=>key===colorKey(c))||colors[0])[2];
 function labeled(label,node){const wrap=el('label',label,'field');wrap.append(node);return wrap}
 async function edit(c=null,parentId=c?.parentId||''){
   const parent=select([['','Top level'],...state.collections.filter(g=>!g.parentId&&g.id!==c?.id).map(g=>[g.id,g.name])],parentId);
   parent.disabled=Boolean(c&&tree.children.has(c.id));
   const name=input('Collection name',c?.name||'');name.required=true;
   let selected=c?.color||'';
+  let inherit=c?inheritsColor(c):Boolean(parentId);
   const swatches=bar();
-  for(const [key,label,hex] of colors){
-    const swatch=btn('',()=>{selected=key;for(const b of swatches.children)b.setAttribute('aria-pressed',String(b===swatch))},'swatch');
-    swatch.style.setProperty('--swatch',hex);swatch.title=label;swatch.setAttribute('aria-label',label);swatch.setAttribute('aria-pressed',String(key===selected));swatches.append(swatch);
+  const inheritButton=btn('Use parent color',()=>{inherit=true;syncColors()},'quiet');
+  function syncColors(){
+    inheritButton.hidden=!parent.value;
+    inheritButton.setAttribute('aria-pressed',String(inherit&&Boolean(parent.value)));
+    for(const b of swatches.querySelectorAll('.swatch'))
+      b.setAttribute('aria-pressed',String(!(inherit&&parent.value)&&b.dataset.color===selected));
   }
+  parent.onchange=()=>{inherit=Boolean(parent.value);syncColors()};
+  swatches.append(inheritButton);
+  for(const [key,label,hex] of colors){
+    const swatch=btn('',()=>{selected=key;inherit=false;syncColors()},'swatch');
+    swatch.style.setProperty('--swatch',hex);swatch.dataset.color=key;swatch.title=label;swatch.setAttribute('aria-label',label);swatch.setAttribute('aria-pressed',String(key===selected));swatches.append(swatch);
+  }
+  syncColors();
   if(!await ask(c?'Edit collection':parentId?'New subcollection':'New collection',labeled('Name',name),labeled('Parent collection',parent),labeled('Collection color',swatches)))return;
   const title=requireValue(name.value.trim(),'Enter a collection name.');
   const target=c||collection(title);
   await change(s=>{const g=c?requireValue(locate(s,c.id),'Collection removed.'):target;
     setParent(s.collections,g,parent.value);
     if(g.parentId){locate(s,g.parentId).collapsed=false;sideFolds.delete(g.parentId)}
-    Object.assign(g,{name:title,color:selected,modified:Date.now()});
+    Object.assign(g,{name:title,inheritColor:Boolean(g.parentId&&inherit),color:selected,modified:Date.now()});
     if(!c){s.collections.unshift(g);s.recent=g.id;page='home';color=tag='';chosen.clear();selecting=false}
   });
   if(!c){
@@ -222,6 +237,12 @@ function row(x,c){
     r.classList.toggle('selected',chosen.has(x.id));
     bulkTools();
   }
+  const completion=completedByRef.get(x.id)||completedByUrl.get(x.url);
+  if(completion){
+    const status=el('span','✓ Done','completion-mark');
+    status.title='Completed '+new Date(completion.at).toLocaleDateString();
+    site.append(status);
+  }
   if(selecting){
     r.classList.toggle('selected',chosen.has(x.id));
     link.setAttribute('aria-pressed',String(chosen.has(x.id)));
@@ -276,6 +297,7 @@ async function addTo(c){
  await saveTabs([{url:address,title:name.value.trim()||domain(address)}],false,c.id,editor.read());
 }
 function groupView(c){
+ const siblings=tree.children.get(c.parentId)||[], position=tree.positions.get(c.id);
  const a=el('article','','collection');a.id='group-'+c.id;a.style.setProperty('--tint',tint(c));dropTarget(a,c);
  const filtered=Boolean(query||tag);
  const expanded=filtered?!filterFolds.get(c.id):!c.collapsed;
@@ -290,13 +312,16 @@ function groupView(c){
   [c.star?'Remove star':'Star collection',()=>change(s=>{const g=locate(s,c.id);if(g)g.star=!g.star})],
   ...(!c.parentId?[['New subcollection',()=>edit(null,c.id)]]:[]),
   ['Edit collection',()=>edit(c)],['Open '+c.cards.length+' direct tabs',()=>openCards(c.cards)],
-  ...[-1,1].map(step=>[step<0?'Move up':'Move down',()=>change(s=>{s.sort='manual';moveSibling(s.collections,c.id,step)})]),
+  ...[-1,1].filter(step=>state.sort==='manual'&&siblings[position+step]).map(step=>[step<0?'Move up':'Move down',()=>change(s=>{s.sort='manual';moveSibling(s.collections,c.id,step)})]),
   ['Move to Trash',()=>discard(new Set([c.id]),true)]
  ]));
  if(c.star)heading.append(el('span','★','star'));
  const top=el('div','','group-head');top.append(heading,tools);a.append(top);
  if(!expanded)return a;
- if(!c.cards.length){const empty=el('div','','dropzone');empty.append(el('span','↳','dropicon'),el('strong','Drop an open tab here'),btn('Choose a tab or paste a link',()=>addTo(c),'text-btn'));a.append(empty);return a}
+ if(!c.cards.length){
+   if(!tree.children.has(c.id))a.append(btn('＋ Add the first link',()=>addTo(c),'text-btn empty-link'));
+   return a;
+ }
  const list=el('div','','items '+state.view),limit=shown.get(c.id)||24;
  const visible=visibleCards(c);
  visible.slice(0,limit).forEach(x=>list.append(row(x,c)));a.append(list);
@@ -318,10 +343,10 @@ function home(){
  for(const c of tree.ordered){
   if(focusedCollection&&c.id!==focusedCollection&&c.parentId!==focusedCollection)continue;
   if(c.parentId&&!query&&!tag&&!color&&focusedCollection!==c.id&&tree.byId.get(c.parentId)?.collapsed)continue;
-  if(color&&(c.color||'indigo')!==color)continue;
+  if(color&&(colorKey(c)||'indigo')!==color)continue;
   if((tag||query)&&!visibleCards(c).length&&(tag||!matches(c.name,'',query)))continue;
   const view=groupView(c);
-  if(c.parentId){view.classList.add('child-collection');view.prepend(el('small',tree.path(c),'collection-path'))}
+  if(c.parentId){view.classList.add('child-collection');view.dataset.path=tree.path(c);if(!document.getElementById('group-'+c.parentId))view.prepend(el('small',tree.byId.get(c.parentId).name,'collection-path'))}
   content.append(view);
  }
  if(!content.children.length){const empty=el('div','','welcome');empty.append(el('h2',state.collections.length?'No matching collections':'Create your first collection'),el('p',state.collections.length?'Try another filter.':'Group tabs for a trip, a project, or your next read.'));if(!state.collections.length)empty.append(btn('＋ New collection',newGroup,'primary'));content.append(empty)}
@@ -330,6 +355,11 @@ function home(){
 function render(){
  tree=hierarchy(sortedCollections());
  if(focusedCollection&&!locate(state,focusedCollection))focusedCollection='';
+ completedByRef.clear();completedByUrl.clear();
+ for(const event of state.completed){
+   if(!completedByRef.has(event.ref))completedByRef.set(event.ref,event);
+   if(event.url&&!completedByUrl.has(event.url))completedByUrl.set(event.url,event);
+ }
  const queuedIds=new Set(state.next);
  queuedUrls=new Set(state.collections.flatMap(c=>c.cards.filter(x=>queuedIds.has(x.id)).map(x=>x.url)));
  $('#create').hidden=page!=='home';

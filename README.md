@@ -21,7 +21,7 @@ For a Git installation, run `git pull --ff-only` in the clone and open a new tab
 
 ## Save from the toolbar
 
-Pin DOMY from the browser’s Extensions menu. On any web page, click its checkmark icon, choose a collection and save. Expand **Add tags** or select **Add link to Next** if needed. Reopening the popup shows where that URL is already saved.
+Pin DOMY from the browser’s Extensions menu. On any web page, click its checkmark icon, choose a collection and save. Expand **Add tags** if needed. Use **+ Next** on the saved link in Collections. Reopening the popup shows where that URL is already saved.
 
 ## Organize your links
 
