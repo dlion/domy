@@ -53,6 +53,12 @@ const crypto = require('node:crypto');
           s.trash.push({kind:'card',value:c.cards.pop(),index:2,parent:c.id,parentName:c.name});
         });
       });
+      await page.evaluate(async () => {
+        const {access} = await import('./db.js');
+        await access(s => {s.collections[1].parentId=s.collections[0].id});
+      });
+      await page.reload();
+      await page.locator('.collection-path').filter({hasText:'Reading list › Weekend in Málaga'}).waitFor();
       const readState = p => p.evaluate(async () => (await import('./db.js')).access());
       const expected = await readState(page);
       await page.getByText('Import & backup',{exact:true}).click();
@@ -86,6 +92,7 @@ const crypto = require('node:crypto');
         return popup;
       }
       const popup = await openToolbar();
+      assert.equal(await popup.locator('#destination option').filter({hasText:'Reading list › Weekend in Málaga'}).count(),1);
       await popup.getByLabel('Collection',{exact:true}).selectOption('');
       await popup.getByLabel('New collection name').fill('From toolbar');
       await popup.getByText('Add tags',{exact:true}).click();

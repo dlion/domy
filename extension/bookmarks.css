@@ -159,3 +159,10 @@
  .list .entry {grid-template-areas:"grip title title menu" "grip site tags menu";grid-template-columns:20px minmax(0,1fr) auto auto}
  .compact .entry {grid-template-columns:16px 16px minmax(0,1fr) auto auto}
 }
+
+.shortcut-line{display:flex;align-items:center;min-width:0}
+.shortcut-line .shortcut{flex:1;min-width:0}
+.branch-toggle{flex:none;padding:4px 6px}
+.child-shortcut{margin-inline-start:18px;border-inline-start:1px solid var(--line);padding-inline-start:5px}
+.collection.child-collection{margin-inline-start:18px;border-inline-start:2px solid var(--tint);padding-inline-start:14px}
+.collection-path{color:var(--muted);font-size:12px}

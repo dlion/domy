@@ -29,8 +29,15 @@ export function validate(s) {
   const card=x=>{item(x);check(validTags(x.tags));check(['url','title','note','icon'].every(k=>typeof x[k]==='string')&&x.url.length)};
   const group=c=>{item(c);check(typeof c.name==='string'&&Array.isArray(c.tags)&&c.tags.every(t=>typeof t==='string')&&typeof c.color==='string'&&Array.isArray(c.cards));c.cards.forEach(card)};
   s.collections.forEach(group);
+  const roots=new Set(s.collections.filter(c=>!c.parentId).map(c=>c.id));
+  check(s.collections.every(c=>c.parentId==null||roots.has(c.parentId)));
   check(s.next.every(n=>ids.has(n))&&new Set(s.next).size===s.next.length);
-  for(const t of s.trash){check(t&&['group','card'].includes(t.kind));(t.kind==='group'?group:card)(t.value)}
+  for(const t of s.trash){check(t&&['group','card'].includes(t.kind));(t.kind==='group'?group:card)(t.value);
+    if(t.children!==undefined){
+      check(t.kind==='group' && Array.isArray(t.children) && (!t.value.parentId || !t.children.length));
+      for(const child of t.children){check(child?.value?.parentId===t.value.id && Number.isInteger(child.index));group(child.value)}
+    }
+  }
   check(s.imports.every(x=>typeof x==='string')&&['compact','list','card','grid'].includes(s.view)&&['manual','alpha','star','created','modified'].includes(s.sort));
   return s;
 }
@@ -62,7 +69,7 @@ export function normalizeWorkspace(s) {
   }
   for (const c of s.collections) migrate(c);
   for (const t of s.trash) {
-    if (t.kind === 'group') migrate(t.value);
+    if (t.kind === 'group') {migrate(t.value);for(const child of t.children||[])migrate(child.value)}
     else t.value.tags ||= [];
   }
   s.tagSuggestions = [...vocabulary];

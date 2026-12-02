@@ -25,6 +25,7 @@ Pin DOMY from the browser’s Extensions menu. On any web page, click its checkm
 
 ## Organize your links
 
+- Choose **New subcollection** from a top-level collection’s menu. Both levels can hold links. Use **Edit collection → Parent collection** to move a leaf collection. Opening a collection opens its direct links. Moving it to Trash and restoring it includes its subcollections. DOMY 0.7 reads earlier backups and exports version 2 backups.
 - Choose Grid, Cards, List or Compact and filter by tag or collection color.
 - Use the drag handle to move a saved link. Click its title to open it.
 - Press **/** to search saved titles and URLs, or switch the search to collections.

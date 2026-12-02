@@ -1,3 +1,4 @@
+import {hierarchy} from './hierarchy.js';
 import {access} from './db.js';
 import {collection, makeCard, web, addNext, tabTags} from './model.js';
 
@@ -24,7 +25,8 @@ async function init() {
   const copies = state.collections.filter(c => c.cards.some(x => x.url === tab.url));
   const queued = new Set(state.next);
   const alreadyQueued = copies.some(c => c.cards.some(x => x.url === tab.url && queued.has(x.id)));
-  for (const c of state.collections) destination.add(new Option(c.name,c.id));
+  const tree = hierarchy(state.collections);
+  for (const c of tree.ordered) destination.add(new Option(tree.path(c),c.id));
   destination.add(new Option('＋ New collection…',''));
   destination.value = copies.find(c => c.id === state.recent)?.id ?? copies[0]?.id ??
     state.collections.find(c => c.id === state.recent)?.id ?? state.collections[0]?.id ?? '';
@@ -37,9 +39,9 @@ async function init() {
     const saved = group?.cards.find(x => x.url === tab.url);
     name.hidden = Boolean(group);
     name.required = !group;
-    $('#copies').textContent = copies.length ? 'Saved in ' + copies.map(c => c.name).join(', ') : '';
+    $('#copies').textContent = copies.length ? 'Saved in ' + copies.map(c => tree.path(c)).join(', ') : '';
     $('#copies').hidden = !copies.length;
-    $('#save').textContent = saved ? 'Done' : group ? 'Save to ' + group.name : 'Create collection & save';
+    $('#save').textContent = saved ? 'Done' : group ? 'Save to ' + tree.path(group) : 'Create collection & save';
     chosenTags = new Set();
     tags.value = '';
     $('#tag-editor summary').textContent = saved?.tags?.length ? 'Tags · ' + saved.tags.join(', ') : 'Add tags';
@@ -71,7 +73,7 @@ async function init() {
           if (destination.value) throw Error('Collection removed. Reopen this popup.');
           const title = name.value.trim();
           if (!title) throw Error('Enter a collection name.');
-          if (s.collections.some(group => group.name === title)) throw Error('This collection already exists. Choose it from the list.');
+          if (s.collections.some(group => !group.parentId && group.name === title)) throw Error('This collection already exists. Choose it from the list.');
           c = collection(title);
           s.collections.push(c);
         }

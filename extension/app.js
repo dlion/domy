@@ -1,3 +1,4 @@
+import {hierarchy,setParent,trashBranch,restoreBranch} from './hierarchy.js';
 import {access,onUpdate} from './db.js';
 import {collection,makeCard,convertToby,validate,matches,web,tabTags,byUrl,moveCards,addNext,normalizeWorkspace,completeNext,undoCompletion,updateLink} from './model.js';
 import {el,btn,select,input,notify,ask} from './ui.js';
@@ -5,6 +6,7 @@ const $=s=>document.querySelector(s);
 const names={home:'Collections',next:'Next',dups:'Duplicates',trash:'Trash'};
 let state,page='home',query='',color='',tag='',fileMode,tabs=[],chosen=new Set();
 let selecting=false, focusedCollection='', searchScope='tabs';
+let tree;
 let queuedUrls=new Set();
 const locate=(s,id)=>s.collections.find(c=>c.id===id);
 const owner=(s,id)=>s.collections.find(c=>c.cards.some(x=>x.id===id));
@@ -19,7 +21,7 @@ function pick(options,value,label,fn){
   const n=select(options,value);n.setAttribute('aria-label',label);n.title=label;n.onchange=()=>Promise.resolve(fn(n.value)).catch(e=>notify(e.message));return n;
 }
 async function destination(title,groups=state.collections){
-  const sel=select([...groups.map(c=>[c.id,c.name]),['new','＋ New collection']],groups.find(c=>c.id===state.recent)?.id||groups[0]?.id||'new');
+  const sel=select([...groups.map(c=>[c.id,tree.path(c)]),['new','＋ New collection']],groups.find(c=>c.id===state.recent)?.id||groups[0]?.id||'new');
   const name=input('New collection name');const update=()=>{name.hidden=sel.value!=='new';name.required=!name.hidden};sel.onchange=update;update();
   if(!await ask(title,sel,name))return;
   return s=>{
@@ -53,12 +55,14 @@ async function enqueue(ids){
 }
 async function discard(ids,group=false){await change(s=>{
   const removed=new Set(ids);
-  if(group){s.collections=s.collections.filter((c,i)=>{if(!ids.has(c.id))return true;s.trash.push({kind:'group',value:c,index:i});c.cards.forEach(x=>removed.add(x.id));return false})}
+  if(group)for(const id of ids){
+    for(const c of trashBranch(s,id))for(const x of c.cards)removed.add(x.id);
+  }
   else for(const c of s.collections)c.cards=c.cards.filter((x,i)=>{if(!ids.has(x.id))return true;s.trash.push({kind:'card',value:x,parent:c.id,parentName:c.name,index:i});c.modified=Date.now();return false});
   if(s.next.some(id=>removed.has(id))){
     const removedUrls=new Map(), replacements=new Map();
     for(const entry of s.trash){
-      const cards=entry.kind==='card'?[entry.value]:entry.value.cards;
+      const cards=entry.kind==='card'?[entry.value]:[entry,...(entry.children||[])].flatMap(t=>t.value.cards);
       for(const card of cards)if(removed.has(card.id))removedUrls.set(card.id,card.url);
     }
     for(const c of s.collections)for(const x of c.cards){
@@ -70,9 +74,9 @@ async function discard(ids,group=false){await change(s=>{
 })}
 async function restoreItem(id){await change(s=>{
   const i=s.trash.findIndex(t=>t.value.id===id);if(i<0)return;
-  const t=s.trash[i];if(t.kind==='group')s.collections.splice(t.index,0,t.value);
-  else{let c=locate(s,t.parent);if(!c){const j=s.trash.findIndex(x=>x.kind==='group'&&x.value.id===t.parent);
-    if(j>=0){const g=s.trash[j];c=g.value;s.collections.splice(g.index,0,c);s.trash.splice(j,1)}else{c=collection(t.parentName||'Recovered');c.id=t.parent;s.collections.push(c)}}if(c.cards.some(x=>x.url===t.value.url))throw Error('This URL is already in the collection.');c.cards.splice(t.index,0,t.value)}
+  const t=s.trash[i];if(t.kind==='group')restoreBranch(s,t);
+  else{let c=locate(s,t.parent);if(!c){const j=s.trash.findIndex(x=>x.kind==='group'&&(x.value.id===t.parent||x.children?.some(child=>child.value.id===t.parent)));
+    if(j>=0){const g=s.trash[j];restoreBranch(s,g);c=locate(s,t.parent)}else{c=collection(t.parentName||'Recovered');c.id=t.parent;s.collections.push(c)}}if(c.cards.some(x=>x.url===t.value.url))throw Error('This URL is already in the collection.');c.cards.splice(t.index,0,t.value)}
   s.trash=s.trash.filter(x=>x.value.id!==id);
 })}
 async function openCards(items){
@@ -86,7 +90,9 @@ function actions(entries,label='Collection actions'){const d=el('details');const
 const colors=[['','Indigo','#6669c7'],['Verde','Sage','#75937a'],['Blu','Ocean','#4276ac'],['Ambra','Ochre','#ad732e'],['Rosa','Rose','#b65a7a'],['Red','Red','#c54d4d']];
 const tint=c=>(colors.find(([key])=>key===c.color)||colors[0])[2];
 function labeled(label,node){const wrap=el('label',label,'field');wrap.append(node);return wrap}
-async function edit(c=null){
+async function edit(c=null,parentId=c?.parentId||''){
+  const parent=select([['','Top level'],...state.collections.filter(g=>!g.parentId&&g.id!==c?.id).map(g=>[g.id,g.name])],parentId);
+  parent.disabled=Boolean(c&&tree.children.has(c.id));
   const name=input('Collection name',c?.name||'');name.required=true;
   let selected=c?.color||'';
   const swatches=bar();
@@ -94,10 +100,12 @@ async function edit(c=null){
     const swatch=btn('',()=>{selected=key;for(const b of swatches.children)b.setAttribute('aria-pressed',String(b===swatch))},'swatch');
     swatch.style.setProperty('--swatch',hex);swatch.title=label;swatch.setAttribute('aria-label',label);swatch.setAttribute('aria-pressed',String(key===selected));swatches.append(swatch);
   }
-  if(!await ask(c?'Edit collection':'New collection',labeled('Name',name),labeled('Collection color',swatches)))return;
+  if(!await ask(c?'Edit collection':parentId?'New subcollection':'New collection',labeled('Name',name),labeled('Parent collection',parent),labeled('Collection color',swatches)))return;
   const title=requireValue(name.value.trim(),'Enter a collection name.');
   const target=c||collection(title);
   await change(s=>{const g=c?requireValue(locate(s,c.id),'Collection removed.'):target;
+    setParent(s.collections,g,parent.value);
+    if(g.parentId){locate(s,g.parentId).collapsed=false;sideFolds.delete(g.parentId)}
     Object.assign(g,{name:title,color:selected,modified:Date.now()});
     if(!c){s.collections.unshift(g);s.recent=g.id;page='home';color=tag='';chosen.clear();selecting=false}
   });
@@ -124,7 +132,7 @@ function favicon(url,saved=''){
   const cached=new URL(chrome.runtime.getURL('/_favicon/'));
   cached.searchParams.set('pageUrl',url);cached.searchParams.set('size','32');
   const sources=[];
-  if(/^data:image\/(?:png|gif|webp|jpeg|x-icon|vnd.microsoft.icon)[;,]/i.test(saved)||/^https:\/\//i.test(saved))sources.push(saved);
+  if(/^data:image\/(?:png|gif|webp|jpeg|x-icon|vnd.microsoft.icon)[;,]/i.test(saved))sources.push(saved);
   sources.push(cached.href);
   const img=el('img');img.alt='';img.loading='lazy';img.draggable=false;img.referrerPolicy='no-referrer';
   img.onerror=()=>{if(sources.length)img.src=sources.shift();else img.remove()};
@@ -234,13 +242,26 @@ function bulkTools(){
   b.append(btn('Done',()=>{selecting=false;chosen.clear();render()}));
 }
 
-function sortedGroups(){const a=state.collections.slice();const cmp={alpha:(a,b)=>a.name.localeCompare(b.name),modified:(a,b)=>b.modified-a.modified,created:(a,b)=>b.created-a.created,star:(a,b)=>Number(b.star)-Number(a.star)}[state.sort];return cmp?a.sort(cmp):a}
+function sortedCollections(){const a=state.collections.slice();const cmp={alpha:(a,b)=>a.name.localeCompare(b.name),modified:(a,b)=>b.modified-a.modified,created:(a,b)=>b.created-a.created,star:(a,b)=>Number(b.star)-Number(a.star)}[state.sort];return cmp?a.sort(cmp):a}
 function shift(array,index,step){if(index<0||index+step<0||index+step>=array.length)return;const [v]=array.splice(index,1);array.splice(index+step,0,v)}
 const shown=new Map();
+const sideFolds=new Set();
 const filterFolds=new Map();
 function drawShortcuts(){
  const list=$('#shortcuts');list.replaceChildren();
- for(const c of sortedGroups()){const b=btn(c.name,()=>jump(c.id),'shortcut');b.style.setProperty('--tint',tint(c));dropTarget(b,c);list.append(b)}
+ for(const c of tree.ordered){
+   if(c.parentId&&sideFolds.has(c.parentId))continue;
+   const line=el('div','','shortcut-line');
+   if(c.parentId)line.classList.add('child-shortcut');
+   if(tree.children.has(c.id)){
+     const folded=sideFolds.has(c.id);
+     const toggle=btn(folded?'▸':'▾',()=>{if(folded)sideFolds.delete(c.id);else sideFolds.add(c.id);drawShortcuts()},'branch-toggle');
+     toggle.setAttribute('aria-expanded',String(!folded));
+     toggle.setAttribute('aria-label',(folded?'Expand ':'Collapse ')+c.name);
+     line.append(toggle);
+   }
+   const b=btn(c.name,()=>jump(c.id),'shortcut');b.title=tree.path(c);b.style.setProperty('--tint',tint(c));dropTarget(b,c);line.append(b);list.append(line);
+ }
 }
 async function addTo(c){
  const seen=new Set(c.cards.map(x=>x.url));
@@ -267,8 +288,9 @@ function groupView(c){
  const heading=bar(title,el('span',String(c.cards.length),'count'));heading.classList.add('group-title');
  const tools=bar(btn('+ Add tab',()=>addTo(c),'addtab'),actions([
   [c.star?'Remove star':'Star collection',()=>change(s=>{const g=locate(s,c.id);if(g)g.star=!g.star})],
-  ['Edit collection',()=>edit(c)],['Open all tabs',()=>openCards(c.cards)],
-  ...[-1,1].map(step=>[step<0?'Move up':'Move down',()=>change(s=>{s.sort='manual';shift(s.collections,s.collections.findIndex(x=>x.id===c.id),step)})]),
+  ...(!c.parentId?[['New subcollection',()=>edit(null,c.id)]]:[]),
+  ['Edit collection',()=>edit(c)],['Open '+c.cards.length+' direct tabs',()=>openCards(c.cards)],
+  ...[-1,1].map(step=>[step<0?'Move up':'Move down',()=>change(s=>{s.sort='manual';const peers=s.collections.filter(x=>x.parentId===c.parentId);const other=peers[peers.findIndex(x=>x.id===c.id)+step];if(other){const a=s.collections.indexOf(other),b=s.collections.findIndex(x=>x.id===c.id);[s.collections[a],s.collections[b]]=[s.collections[b],s.collections[a]]}})]),
   ['Move to Trash',()=>discard(new Set([c.id]),true)]
  ]));
  if(c.star)heading.append(el('span','★','star'));
@@ -293,23 +315,27 @@ function home(){
  if(tag||color)toolbar.append(btn('Clear filters ×',()=>{tag=color='';render()},'chip'));tools.append(toolbar);
  const bulk=bar();bulk.id='bulk';tools.append(bulk);bulkTools();
  if(query)toolbar.append(btn('Search: '+query+' ×',()=>{query='';chosen.clear();render()},'chip'));
- for(const c of sortedGroups()){
-  if(focusedCollection&&c.id!==focusedCollection)continue;
+ for(const c of tree.ordered){
+  if(focusedCollection&&c.id!==focusedCollection&&c.parentId!==focusedCollection)continue;
+  if(c.parentId&&!query&&!tag&&!color&&focusedCollection!==c.id&&tree.byId.get(c.parentId)?.collapsed)continue;
   if(color&&(c.color||'indigo')!==color)continue;
   if((tag||query)&&!visibleCards(c).length&&(tag||!matches(c.name,'',query)))continue;
-  content.append(groupView(c));
+  const view=groupView(c);
+  if(c.parentId){view.classList.add('child-collection');view.prepend(el('small',tree.path(c),'collection-path'))}
+  content.append(view);
  }
  if(!content.children.length){const empty=el('div','','welcome');empty.append(el('h2',state.collections.length?'No matching collections':'Create your first collection'),el('p',state.collections.length?'Try another filter.':'Group tabs for a trip, a project, or your next read.'));if(!state.collections.length)empty.append(btn('＋ New collection',newGroup,'primary'));content.append(empty)}
 }
 
 function render(){
+ tree=hierarchy(sortedCollections());
  if(focusedCollection&&!locate(state,focusedCollection))focusedCollection='';
  const queuedIds=new Set(state.next);
  queuedUrls=new Set(state.collections.flatMap(c=>c.cards.filter(x=>queuedIds.has(x.id)).map(x=>x.url)));
  $('#create').hidden=page!=='home';
  $('#heading').textContent=names[page];$('#counts').textContent=state.collections.length+' collections · '+count(state)+' saved tabs';
  $('#nav').replaceChildren(...Object.entries(names).map(([k,v])=>btn(v,()=>nav(k),page===k?'active':'')));
- if(focusedCollection&&page==='home'){const c=locate(state,focusedCollection);$('#heading').textContent=c.name;$('#counts').textContent=c.cards.length+' saved tabs'}
+ if(focusedCollection&&page==='home'){const c=locate(state,focusedCollection);$('#heading').textContent=tree.path(c);$('#counts').textContent=c.cards.length+' saved tabs'}
  drawShortcuts();
  const tagNav=$('#tag-nav'),tags=tabTags(state);tagNav.replaceChildren();
  if(tags.length){tagNav.append(el('div','Tags','side-label'));for(const t of tags)tagNav.append(btn('# '+t,()=>filterTag(t),'shortcut tag-shortcut'))}
@@ -337,7 +363,7 @@ function renderNext(out){
  for(const id of state.next){
    const item=links.get(id);if(!item)continue;
    const {c,x}=item;
-   const line=itemLine(x.title,c.name+' · '+domain(x.url),favicon(x.url,x.icon),
+   const line=itemLine(x.title,tree.path(c)+' · '+domain(x.url),favicon(x.url,x.icon),
      btn('Open',()=>openCards([x]),'quiet'),
      actions([[-1,'Move up'],[1,'Move down']].map(([step,name])=>[name,()=>change(s=>shift(s.next,s.next.indexOf(id),step))]),'Queue order'),
      btn('Remove from Next',()=>change(s=>{s.next=s.next.filter(ref=>ref!==id)}),'quiet'),
@@ -364,7 +390,7 @@ function renderDuplicates(out){
    block.append(itemLine(copies[0].x.title,url,favicon(url,copies[0].x.icon),el('span',copies.length+' copies','count')));
    for(const {c,x} of copies){
      const dot=el('i','','dot');dot.style.setProperty('--tint',tint(c));
-     block.append(itemLine(c.name,x.title,dot,trashCopyButton(c,x)));
+     block.append(itemLine(tree.path(c),x.title,dot,trashCopyButton(c,x)));
    }
    out.append(block);
  }
@@ -379,7 +405,7 @@ function renderTrash(out){
  if(state.trash.length)$('#tools').append(btn('Empty Trash ('+state.trash.length+')…',()=>purge(new Set(state.trash.map(t=>t.value.id))),'danger-link'));
  for(const t of [...state.trash].reverse()){
    const g=t.kind==='group',v=t.value;
-   out.append(itemLine(g?v.name:v.title,g?'Collection · '+v.cards.length+' tabs':t.parentName+' · '+domain(v.url),
+   out.append(itemLine(g?v.name:v.title,g?'Collection · '+v.cards.length+' direct tabs'+(t.children?.length?' · '+t.children.length+' subcollections':''):t.parentName+' · '+domain(v.url),
      g?el('span','▤','favicon'):favicon(v.url,v.icon),btn('Restore',()=>restoreItem(v.id),'quiet'),
      btn('Delete permanently…',()=>purge(new Set([v.id])),'danger-link')));
  }
@@ -415,15 +441,15 @@ $('#import').onclick=()=>chooseFile('toby');$('#restore').onclick=()=>chooseFile
 function chooseFile(mode){fileMode=mode;const f=$('#file');f.value='';f.multiple=mode==='toby';f.click()}
 $('#file').onchange=async e=>{try{
  const files=[...e.target.files];if(!files.length)return;
- if(fileMode==='restore'){const data=JSON.parse(await files[0].text());if(!['schedario','domy'].includes(data.format)||data.version!==1)throw Error('Unrecognized backup format.');const restored=normalizeWorkspace(validate(data.state));
- if(await ask('Replace your current workspace?',el('p','This backup contains '+restored.collections.length+' collections and '+count(restored)+' tabs.')))await change(s=>{Object.assign(s,restored);chosen.clear();shown.clear();filterFolds.clear();selecting=false;focusedCollection='';page='home';query=tag=color=''});return}
+ if(fileMode==='restore'){const data=JSON.parse(await files[0].text());if(!['schedario','domy'].includes(data.format)||![1,2].includes(data.version))throw Error('Unrecognized backup format.');const restored=normalizeWorkspace(validate(data.state));
+ if(await ask('Replace your current workspace?',el('p','This backup contains '+restored.collections.length+' collections and '+count(restored)+' tabs.')))await change(s=>{for(const key of ['collections','next','completed','trash','imports','layoutVersion','view','sort','recent','tagSuggestions'])s[key]=restored[key];sideFolds.clear();chosen.clear();shown.clear();filterFolds.clear();selecting=false;focusedCollection='';page='home';query=tag=color=''});return}
  const imports=[];for(const f of files){const bytes=await f.arrayBuffer();const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
  if(!state.imports.includes(hash)&&!imports.some(x=>x.hash===hash))imports.push({hash,groups:convertToby(JSON.parse(new TextDecoder().decode(bytes)))})}
  if(!imports.length)return notify('These files have already been imported.');
  const groups=imports.flatMap(x=>x.groups);
  if(await ask('Import these collections?',el('p',groups.map(c=>c.name+' ('+c.cards.length+')').join(' · '))))await change(s=>{for(const x of imports)if(!s.imports.includes(x.hash)){s.collections.push(...x.groups);s.imports.push(x.hash)}page='home'});
  }catch(err){notify(err.message)}};
-$('#backup').onclick=async()=>{try{const s=await access(),url=URL.createObjectURL(new Blob([JSON.stringify({format:'domy',version:1,state:s})],{type:'application/json'}));const a=el('a');a.href=url;a.download='domy-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}catch(e){notify(e.message)}};
+$('#backup').onclick=async()=>{try{const s=await access(),url=URL.createObjectURL(new Blob([JSON.stringify({format:'domy',version:2,state:s})],{type:'application/json'}));const a=el('a');a.href=url;a.download='domy-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}catch(e){notify(e.message)}};
 const finder=$('#finder'),needle=$('#needle');
 let searchState, searchUrls;
 function indexedUrls(){
@@ -435,14 +461,14 @@ function findResults(){
  const entries=[];
  if(searchScope==='collections')for(const c of state.collections){
   if(entries.length>60)break;
-  if(matches(c.name,'',q))entries.push([c.name,'Collection · '+c.cards.length+' tabs',()=>jump(c.id)]);
+  if(matches(tree.path(c),'',q))entries.push([tree.path(c),'Collection · '+c.cards.length+' tabs',()=>jump(c.id)]);
 
  }
 
  if(searchScope==='tabs'&&q)for(const [url,copies] of indexedUrls()){
    if(entries.length>60)break;
    const hit=copies.find(({x})=>matches(x.title,url,q));
-   if(hit)entries.push([hit.x.title,[...new Set(copies.map(({c})=>c.name))].join(' · ')+' · '+domain(url),()=>openCards([hit.x])]);
+   if(hit)entries.push([hit.x.title,[...new Set(copies.map(({c})=>tree.path(c)))].join(' · ')+' · '+domain(url),()=>openCards([hit.x])]);
  }
  for(const [title,detail,fn] of entries.slice(0,60)){const b=btn('',()=>{finder.close();return fn()},'result');b.append(el('strong',title),el('span',detail,'meta'));results.append(b)}
  if(searchScope==='tabs'&&q&&entries.length){results.append(btn('View all matches in collections',()=>{finder.close();nav('home');query=q;render()},'text-btn'))}
