@@ -206,3 +206,5 @@
 #editor:has(.tag-options) .field{color:var(--dialog-tint,var(--ink))}
 .queue-action svg,.collection-icon svg,#nav svg{vertical-align:middle}
 #nav svg{margin-inline-end:5px}
+.bookmark-site .completion-mark{position:relative;z-index:2;pointer-events:auto}
+#shortcuts .shortcut:hover,#shortcuts .shortcut:focus-visible{background:color-mix(in srgb,var(--tint) 18%,var(--paper))}
