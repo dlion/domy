@@ -45,3 +45,14 @@ export function restoreBranch(s, entry) {
   for (const item of items) s.collections.splice(item.index, 0, item.value);
   s.trash = s.trash.filter(t => t !== entry);
 }
+
+export function moveSibling(groups, id, step) {
+  const index = groups.findIndex(c => c.id === id);
+  if (index < 0 || ![-1, 1].includes(step)) return;
+  for (let to = index + step; to >= 0 && to < groups.length; to += step) {
+    if (groups[to].parentId === groups[index].parentId) {
+      [groups[to], groups[index]] = [groups[index], groups[to]];
+      return;
+    }
+  }
+}

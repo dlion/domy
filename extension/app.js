@@ -1,4 +1,4 @@
-import {hierarchy,setParent,trashBranch,restoreBranch} from './hierarchy.js';
+import {hierarchy,setParent,trashBranch,restoreBranch,moveSibling} from './hierarchy.js';
 import {access,onUpdate} from './db.js';
 import {collection,makeCard,convertToby,validate,matches,web,tabTags,byUrl,moveCards,addNext,normalizeWorkspace,completeNext,undoCompletion,updateLink} from './model.js';
 import {el,btn,select,input,notify,ask} from './ui.js';
@@ -290,7 +290,7 @@ function groupView(c){
   [c.star?'Remove star':'Star collection',()=>change(s=>{const g=locate(s,c.id);if(g)g.star=!g.star})],
   ...(!c.parentId?[['New subcollection',()=>edit(null,c.id)]]:[]),
   ['Edit collection',()=>edit(c)],['Open '+c.cards.length+' direct tabs',()=>openCards(c.cards)],
-  ...[-1,1].map(step=>[step<0?'Move up':'Move down',()=>change(s=>{s.sort='manual';const peers=s.collections.filter(x=>x.parentId===c.parentId);const other=peers[peers.findIndex(x=>x.id===c.id)+step];if(other){const a=s.collections.indexOf(other),b=s.collections.findIndex(x=>x.id===c.id);[s.collections[a],s.collections[b]]=[s.collections[b],s.collections[a]]}})]),
+  ...[-1,1].map(step=>[step<0?'Move up':'Move down',()=>change(s=>{s.sort='manual';moveSibling(s.collections,c.id,step)})]),
   ['Move to Trash',()=>discard(new Set([c.id]),true)]
  ]));
  if(c.star)heading.append(el('span','★','star'));

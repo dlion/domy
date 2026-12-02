@@ -108,6 +108,22 @@ const crypto = require('node:crypto');
       await reopened.getByText('Saved in From toolbar').waitFor();
       assert(await reopened.getByLabel('Already in Next').isDisabled());
       assert.equal(await reopened.locator('#destination').inputValue(),group.id);
+      await target.bringToFront();
+      const parent = target.locator('article').filter({has:target.getByRole('button',{name:'From toolbar',exact:true})});
+      await parent.locator('summary[aria-label="Collection actions"]').click();
+      await parent.getByRole('button',{name:'New subcollection'}).click();
+      await target.getByPlaceholder('Collection name').fill('Programming');
+      await target.locator('#editor').getByRole('button',{name:'Save',exact:true}).click();
+      const pathLabel = target.locator('.collection-path').filter({hasText:'From toolbar › Programming'});
+      await pathLabel.waitFor();
+      await parent.locator('summary[aria-label="Collection actions"]').click();
+      await parent.getByRole('button',{name:'Move to Trash',exact:true}).last().click();
+      await pathLabel.waitFor({state:'detached'});
+      await target.locator('#nav').getByRole('button',{name:'Trash'}).click();
+      await target.locator('.item-line').filter({hasText:'From toolbar'}).getByRole('button',{name:'Restore',exact:true}).click();
+      await target.locator('#nav').getByRole('button',{name:'Collections'}).click();
+      await pathLabel.waitFor();
+
 
     }
   } finally {
