@@ -3,7 +3,7 @@ import {access,onUpdate} from './db.js';
 import {collection,makeCard,convertToby,validate,matches,web,tabTags,byUrl,moveCards,addNext,normalizeWorkspace,completeNext,undoCompletion,updateLink} from './model.js';
 import {el,btn,select,input,notify,ask} from './ui.js';
 const $=s=>document.querySelector(s);
-const names={home:'Collections',next:'Next',dups:'Duplicates',trash:'Trash'};
+const names={home:'Collections',starred:'Starred',next:'Next',dups:'Duplicates',trash:'Trash'};
 let state,page='home',query='',color='',tag='',fileMode,tabs=[],chosen=new Set();
 let selecting=false, focusedCollection='', searchScope='tabs';
 let tree;
@@ -21,6 +21,8 @@ function pick(options,value,label,fn){
   const n=select(options,value);n.setAttribute('aria-label',label);n.title=label;n.onchange=()=>Promise.resolve(fn(n.value)).catch(e=>notify(e.message));return n;
 }
 async function destination(title,groups=state.collections){
+  const allowed=new Set(groups.map(c=>c.id));
+  groups=tree.ordered.filter(c=>allowed.has(c.id));
   const sel=select([...groups.map(c=>[c.id,tree.path(c)]),['new','＋ New collection']],groups.find(c=>c.id===state.recent)?.id||groups[0]?.id||'new');
   const name=input('New collection name');const update=()=>{name.hidden=sel.value!=='new';name.required=!name.hidden};sel.onchange=update;update();
   if(!await ask(title,sel,name))return;
@@ -31,7 +33,8 @@ async function destination(title,groups=state.collections){
 }
 async function saveTabs(items,close=false,target=null,tags=[]){
   if(!items.length)return notify('No web pages to save.');
-  const dest=target?s=>requireValue(locate(s,target),'Collection was removed.'):await destination(close?'Save '+items.length+' tabs and close unpinned tabs':'Save '+items.length+' tabs');if(!dest)return;
+  const quantity=items.length===1?'1 tab':items.length+' tabs';
+  const dest=target?s=>requireValue(locate(s,target),'Collection was removed.'):await destination(close?'Save '+quantity+' and close unpinned tabs':'Save '+quantity);if(!dest)return;
   let added=0;
   await change(s=>{const c=dest(s);c.collapsed=false;s.recent=c.id;const urls=new Set(c.cards.map(x=>x.url));for(const t of items){if(!urls.has(t.url)){urls.add(t.url);c.cards.push({...makeCard(t.url,t.title,'',t.favIconUrl),tags:[...tags]});added++}}c.modified=Date.now()});
   let closed=0;
@@ -85,6 +88,14 @@ async function openCards(items){
   const active=(await chrome.tabs.query({active:true,currentWindow:true}))[0];
   for(const [i,x] of valid.entries())await chrome.tabs.create({url:x.url,active:valid.length===1,index:active.index+i+1});
 }
+function nextIcon(filled=false){
+  const ns='http://www.w3.org/2000/svg';
+  const svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+  svg.setAttribute('viewBox','0 0 16 16');svg.setAttribute('width','15');svg.setAttribute('height','15');
+  svg.setAttribute('aria-hidden','true');
+  path.setAttribute('d','M4 2h8v12l-4-3-4 3z');path.setAttribute('stroke','currentColor');
+  path.setAttribute('fill',filled?'currentColor':'none');svg.append(path);return svg;
+}
 function actions(entries,label='Collection actions'){const d=el('details');const sm=el('summary','•••');sm.setAttribute('aria-label',label);const box=el('div','','actions');
   for(const [name,fn] of entries)box.append(btn(name,()=>{d.open=false;return fn()}));d.append(sm,box);return d}
 const colors=[['','Indigo','#6669c7'],['Verde','Sage','#75937a'],['Blu','Ocean','#4276ac'],['Ambra','Ochre','#ad732e'],['Rosa','Rose','#b65a7a'],['Red','Red','#c54d4d']];
@@ -101,11 +112,14 @@ async function edit(c=null,parentId=c?.parentId||''){
   let selected=c?.color||'';
   let inherit=c?inheritsColor(c):Boolean(parentId);
   const swatches=bar();
-  const inheritButton=btn('Use parent color',()=>{inherit=true;syncColors()},'quiet');
+  const inheritButton=btn('',()=>{inherit=true;syncColors()},'swatch inherit-swatch');
+  inheritButton.title='Use parent color';inheritButton.setAttribute('aria-label',inheritButton.title);
   function syncColors(){
+    const effective=inherit&&parent.value?tint(tree.byId.get(parent.value)):colors.find(([key])=>key===selected)?.[2];
+    $('#editor').style.setProperty('--dialog-tint',effective||colors[0][2]);
     inheritButton.hidden=!parent.value;
     inheritButton.setAttribute('aria-pressed',String(inherit&&Boolean(parent.value)));
-    for(const b of swatches.querySelectorAll('.swatch'))
+    for(const b of swatches.querySelectorAll('[data-color]'))
       b.setAttribute('aria-pressed',String(!(inherit&&parent.value)&&b.dataset.color===selected));
   }
   parent.onchange=()=>{inherit=Boolean(parent.value);syncColors()};
@@ -174,6 +188,7 @@ function dropTarget(node,c){
   }catch(error){notify(error.message)}};
 }
 function tagEditor(existing=[],group){
+  if(group)$('#editor').style.setProperty('--dialog-tint',tint(group));
   const field=input('Tags, separated by commas',existing.join(', '));
   const chips=bar();chips.classList.add('tag-options');if(group)chips.style.setProperty('--tint',tint(group));
   const read=()=>[...new Set(field.value.split(',').map(t=>t.trim()).filter(Boolean))];
@@ -197,7 +212,7 @@ async function editTags(x){
 function filterTag(value){nav('home');tag=value;render()}
 function visibleCards(c){
   if(!query&&!tag)return c.cards;
-  return c.cards.filter(x=>(!tag||x.tags?.includes(tag))&&(!query||matches(c.name,'',query)||matches(x.title,x.url,query)));
+  return c.cards.filter(x=>(!tag||x.tags?.includes(tag))&&(!query||matches(x.title,tree.path(c)+' '+x.url,query)));
 }
 function bookmarkTags(tags, limit){
   const group=el('div','','bookmark-tags');
@@ -230,7 +245,7 @@ function row(x,c){
   site.append(favicon(x.url,x.icon),el('span',domain(x.url),'hostname'));
   r.append(link,site);
   if(state.view==='card'&&x.note?.trim())r.append(el('p',x.note,'bookmark-note'));
-  if(x.tags?.length)r.append(bookmarkTags(x.tags,state.view==='card'?2:1));
+  if(x.tags?.length)r.append(bookmarkTags(x.tags,4));
   function toggle(){
     if(chosen.has(x.id))chosen.delete(x.id);else chosen.add(x.id);
     link.setAttribute('aria-pressed',String(chosen.has(x.id)));
@@ -239,7 +254,11 @@ function row(x,c){
   }
   const completion=completedByRef.get(x.id)||completedByUrl.get(x.url);
   if(completion){
-    const status=el('span','✓ Done','completion-mark');
+    const status=btn('✓ Done',()=>{
+      nav('next');
+      const target=document.getElementById('completed-'+completion.id);
+      target?.focus({preventScroll:true});target?.scrollIntoView({block:'center'});
+    },'completion-mark');
     status.title='Completed '+new Date(completion.at).toLocaleDateString();
     site.append(status);
   }
@@ -248,7 +267,7 @@ function row(x,c){
     link.setAttribute('aria-pressed',String(chosen.has(x.id)));
   }else{
     const queued=queuedUrls.has(x.url);
-    const quick=btn(queued?'✓ Next':'+ Next',()=>enqueue([x.id]),'queue-action');
+    const quick=btn('',()=>enqueue([x.id]),'queue-action');quick.append(nextIcon(queued));
     quick.disabled=queued;quick.setAttribute('aria-label',queued?'Already in Next':'Add to Next');quick.title=queued?'Already in Next':'Add to Next';
     const menu=actions([['Edit link',()=>editLink(x)],['Edit tags',()=>editTags(x)],['Move to…',()=>move(new Set([x.id]))],['Move to Trash',()=>discard(new Set([x.id]))]],'Tab actions');
     menu.className='bookmark-menu';const controls=el('div','','bookmark-controls');controls.append(quick,menu);r.append(controls);
@@ -308,14 +327,20 @@ function groupView(c){
  title.setAttribute('aria-expanded',String(expanded));
  title.title=(expanded?'Collapse ':'Expand ')+c.name;
  const heading=bar(title,el('span',String(c.cards.length),'count'));heading.classList.add('group-title');
- const tools=bar(btn('+ Add tab',()=>addTo(c),'addtab'),actions([
-  [c.star?'Remove star':'Star collection',()=>change(s=>{const g=locate(s,c.id);if(g)g.star=!g.star})],
+ const star=btn(c.star?'★':'☆',()=>change(s=>{const g=locate(s,c.id);if(g)g.star=!g.star}),'collection-icon');
+ star.title=c.star?'Remove from Starred':'Add to Starred';
+ star.setAttribute('aria-label',star.title);star.setAttribute('aria-pressed',String(c.star));
+ const queue=btn('',()=>enqueue(c.cards.map(x=>x.id)),'collection-icon');queue.append(nextIcon());
+ queue.title='Add all '+c.cards.length+' direct links to Next';
+ queue.setAttribute('aria-label',queue.title);
+ const tools=bar(star,...(c.cards.length?[queue]:[]),actions([
+  ['Add a link…',()=>addTo(c)],
   ...(!c.parentId?[['New subcollection',()=>edit(null,c.id)]]:[]),
   ['Edit collection',()=>edit(c)],['Open '+c.cards.length+' direct tabs',()=>openCards(c.cards)],
   ...[-1,1].filter(step=>state.sort==='manual'&&siblings[position+step]).map(step=>[step<0?'Move up':'Move down',()=>change(s=>{s.sort='manual';moveSibling(s.collections,c.id,step)})]),
   ['Move to Trash',()=>discard(new Set([c.id]),true)]
  ]));
- if(c.star)heading.append(el('span','★','star'));
+
  const top=el('div','','group-head');top.append(heading,tools);a.append(top);
  if(!expanded)return a;
  if(!c.cards.length){
@@ -341,15 +366,16 @@ function home(){
  const bulk=bar();bulk.id='bulk';tools.append(bulk);bulkTools();
  if(query)toolbar.append(btn('Search: '+query+' ×',()=>{query='';chosen.clear();render()},'chip'));
  for(const c of tree.ordered){
+  if(page==='starred'&&!c.star)continue;
   if(focusedCollection&&c.id!==focusedCollection&&c.parentId!==focusedCollection)continue;
-  if(c.parentId&&!query&&!tag&&!color&&focusedCollection!==c.id&&tree.byId.get(c.parentId)?.collapsed)continue;
+  if(page!=='starred'&&c.parentId&&!query&&!tag&&!color&&focusedCollection!==c.id&&tree.byId.get(c.parentId)?.collapsed)continue;
   if(color&&(colorKey(c)||'indigo')!==color)continue;
-  if((tag||query)&&!visibleCards(c).length&&(tag||!matches(c.name,'',query)))continue;
+  if((tag||query)&&!visibleCards(c).length&&(tag||!matches(tree.path(c),'',query)))continue;
   const view=groupView(c);
   if(c.parentId){view.classList.add('child-collection');view.dataset.path=tree.path(c);if(!document.getElementById('group-'+c.parentId))view.prepend(el('small',tree.byId.get(c.parentId).name,'collection-path'))}
   content.append(view);
  }
- if(!content.children.length){const empty=el('div','','welcome');empty.append(el('h2',state.collections.length?'No matching collections':'Create your first collection'),el('p',state.collections.length?'Try another filter.':'Group tabs for a trip, a project, or your next read.'));if(!state.collections.length)empty.append(btn('＋ New collection',newGroup,'primary'));content.append(empty)}
+ if(!content.children.length){const empty=el('div','','welcome');empty.append(el('h2',page==='starred'&&!state.collections.some(c=>c.star)?'No starred collections':state.collections.length?'No matching collections':'Create your first collection'),el('p',page==='starred'&&!state.collections.some(c=>c.star)?'Choose the star beside a collection to find it here.':state.collections.length?'Try another filter.':'Group tabs for a trip, a project, or your next read.'));if(!state.collections.length)empty.append(btn('＋ New collection',newGroup,'primary'));content.append(empty)}
 }
 
 function render(){
@@ -364,13 +390,13 @@ function render(){
  queuedUrls=new Set(state.collections.flatMap(c=>c.cards.filter(x=>queuedIds.has(x.id)).map(x=>x.url)));
  $('#create').hidden=page!=='home';
  $('#heading').textContent=names[page];$('#counts').textContent=state.collections.length+' collections · '+count(state)+' saved tabs';
- $('#nav').replaceChildren(...Object.entries(names).map(([k,v])=>btn(v,()=>nav(k),page===k?'active':'')));
+ $('#nav').replaceChildren(...Object.entries(names).map(([k,v])=>{const button=btn(v,()=>nav(k),page===k?'active':'');if(k==='next'||k==='starred'){const icon=k==='next'?nextIcon():el('span','☆ ');icon.setAttribute('aria-hidden','true');button.prepend(icon)}return button}));
  if(focusedCollection&&page==='home'){const c=locate(state,focusedCollection);$('#heading').textContent=tree.path(c);$('#counts').textContent=c.cards.length+' saved tabs'}
  drawShortcuts();
  const tagNav=$('#tag-nav'),tags=tabTags(state);tagNav.replaceChildren();
  if(tags.length){tagNav.append(el('div','Tags','side-label'));for(const t of tags)tagNav.append(btn('# '+t,()=>filterTag(t),'shortcut tag-shortcut'))}
  const out=$('#content');out.replaceChildren();$('#tools').replaceChildren();
- if(page==='home')return home();
+ if(page==='home'||page==='starred'){if(page==='starred')$('#counts').textContent=state.collections.filter(c=>c.star).length+' starred collections';return home()}
  if(page==='next')renderNext(out);
  if(page==='dups')renderDuplicates(out);
  if(page==='trash')renderTrash(out);
@@ -402,8 +428,9 @@ function renderNext(out){
  }
  if(history.length){out.append(sectionHeading('Completed',history.length));for(const h of history){
    const date=dates.format(h.at);
-   out.append(itemLine(h.title,date+' · '+h.source,el('span','✓','complete-icon'),
-     ...(web(h.url)?[btn('Open',()=>openCards([h]),'quiet'),btn('Undo completion',()=>change(s=>undoCompletion(s,h.id)),'quiet')]:[])));
+   const record=itemLine(h.title,date+' · '+h.source,el('span','✓','complete-icon'),
+     ...(web(h.url)?[btn('Open',()=>openCards([h]),'quiet'),btn('Undo completion',()=>change(s=>undoCompletion(s,h.id)),'quiet')]:[]));
+   record.id='completed-'+h.id;record.tabIndex=-1;out.append(record);
  }}
 }
 function trashCopyButton(c,x){
@@ -489,7 +516,7 @@ function indexedUrls(){
 function findResults(){
  const results=$('#results'),q=needle.value.trim();results.replaceChildren();
  const entries=[];
- if(searchScope==='collections')for(const c of state.collections){
+ if(searchScope==='collections')for(const c of tree.ordered){
   if(entries.length>60)break;
   if(matches(tree.path(c),'',q))entries.push([tree.path(c),'Collection · '+c.cards.length+' tabs',()=>jump(c.id)]);
 
@@ -497,7 +524,7 @@ function findResults(){
 
  if(searchScope==='tabs'&&q)for(const [url,copies] of indexedUrls()){
    if(entries.length>60)break;
-   const hit=copies.find(({x})=>matches(x.title,url,q));
+   const hit=copies.find(({x,c})=>matches(x.title,tree.path(c)+' '+url,q));
    if(hit)entries.push([hit.x.title,[...new Set(copies.map(({c})=>tree.path(c)))].join(' · ')+' · '+domain(url),()=>openCards([hit.x])]);
  }
  for(const [title,detail,fn] of entries.slice(0,60)){const b=btn('',()=>{finder.close();return fn()},'result');b.append(el('strong',title),el('span',detail,'meta'));results.append(b)}

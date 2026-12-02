@@ -15,5 +15,5 @@ export function notify(msg){const o=document.querySelector('output');o.textConte
 export function ask(title,...fields){
   const d=document.querySelector('#editor');d.querySelector('h2').textContent=title;
   d.querySelector('#fields').replaceChildren(...fields);d.querySelector('button[value=ok]').textContent=/Delete this|Empty Trash/.test(title)?'Delete permanently':/Import/.test(title)?'Import':/Open /.test(title)?'Open':/Replace/.test(title)?'Restore':/^Move /.test(title)?'Move':'Save';d.returnValue='cancel';d.showModal();d.querySelector('#cancel').onclick=()=>d.close('cancel');
-  return new Promise(resolve=>d.addEventListener('close',()=>resolve(d.returnValue==='ok'),{once:true}));
+  return new Promise(resolve=>d.addEventListener('close',()=>{d.style.removeProperty('--dialog-tint');resolve(d.returnValue==='ok')},{once:true}));
 }

@@ -189,3 +189,20 @@
 .compact .entry{min-height:28px;padding-block:2px}
 .list .entry{min-height:40px}
 @container(max-width:480px){.compact .entry:has(.completion-mark){grid-template-columns:16px auto minmax(0,1fr) auto auto}}
+
+#content .group-title{min-width:0;flex:1}
+#content .groupname{min-width:0;max-width:100%;padding:5px 22px 5px 7px;border-radius:5px;text-align:start;overflow-wrap:anywhere}
+#content .groupname:hover,#content .groupname:focus-visible{background:color-mix(in srgb,var(--tint) 18%,var(--paper));color:var(--ink)}
+.collection-icon,.completion-mark{padding:3px 6px;border:0;background:transparent;color:var(--muted)}
+.collection-icon{min-width:26px;font-size:16px}
+.collection-icon[aria-pressed=true],.completion-mark{color:var(--link-ink,var(--ink))}
+.item-line[id^=completed-]:focus{outline:2px solid var(--accent);outline-offset:2px}
+.bookmark-tags{flex-wrap:wrap}
+.list .bookmark-tags,.compact .bookmark-tags{max-width:min(23vw,245px)}
+.bookmark-title{min-width:0;overflow-wrap:anywhere}
+#editor :is(input,select,button):focus-visible{outline-color:var(--dialog-tint,var(--accent))}
+#editor .swatch[aria-pressed=true]{outline:2px solid var(--dialog-tint,var(--accent));outline-offset:2px;box-shadow:none}
+#editor .inherit-swatch{background:linear-gradient(135deg,transparent 45%,var(--muted) 46% 54%,transparent 55%),var(--paper)}
+#editor:has(.tag-options) .field{color:var(--dialog-tint,var(--ink))}
+.queue-action svg,.collection-icon svg,#nav svg{vertical-align:middle}
+#nav svg{margin-inline-end:5px}
