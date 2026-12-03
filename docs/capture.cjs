@@ -386,13 +386,18 @@ const crypto = require('node:crypto');
       await target.locator('.group-head .reminder-indicator').waitFor();
       assert.equal((await readState(target)).reminders[0].snoozes,0);
 
-      await context.route('https://example.test/other-window',route=>route.fulfill({
+      const [extraPage,extraWindow]=await Promise.all([
+        context.waitForEvent('page'),
+        target.evaluate(async ()=>{
+          const window=await chrome.windows.create({url:'about:blank',focused:false});
+          return window.id;
+        })
+      ]);
+      await extraPage.route('https://example.test/other-window',route=>route.fulfill({
         contentType:'text/html',body:'<title>Other window fixture</title>'
       }));
-      const extraWindow=await target.evaluate(async ()=>{
-        const window=await chrome.windows.create({url:'https://example.test/other-window',focused:false});
-        return window.id;
-      });
+      await extraPage.goto('https://example.test/other-window');
+      await target.bringToFront();
       const scope=target.getByLabel('Open tabs scope');
       assert.equal(await scope.inputValue(),'all');
       const otherTab=target.locator('#open .window-tabs').filter({hasText:'Other window fixture'});
