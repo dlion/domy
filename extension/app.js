@@ -1,6 +1,7 @@
+import {importBookmarks,bookmarkHtml} from './bookmark-files.js';
 import {hierarchy,setParent,trashBranch,restoreBranch,moveSibling} from './hierarchy.js';
 import {access,onUpdate} from './db.js';
-import {collection,makeCard,convertToby,validate,matches,web,tabTags,byUrl,moveDestinations,moveCards,addNext,normalizeWorkspace,completeNext,undoCompletion,updateLink} from './model.js';
+import {collection,makeCard,validate,matches,web,tabTags,byUrl,moveDestinations,moveCards,addNext,normalizeWorkspace,completeNext,undoCompletion,updateLink} from './model.js';
 import {el,btn,select,input,notify,ask} from './ui.js';
 const $=s=>document.querySelector(s);
 const names={home:'Collections',starred:'Starred',next:'Next',dups:'Duplicates',trash:'Trash'};
@@ -20,14 +21,14 @@ function nav(p){filterFolds.clear();focusedCollection='';page=p;selecting=false;
 function pick(options,value,label,fn){
   const n=select(options,value);n.setAttribute('aria-label',label);n.title=label;n.onchange=()=>Promise.resolve(fn(n.value)).catch(e=>notify(e.message));return n;
 }
-async function destination(title,groups=state.collections,accent=null){
+async function destination(title,groups=state.collections,accent=null,description=null){
   if(accent)$('#editor').style.setProperty('--dialog-tint',accent);
   const allowed=new Set(groups.map(c=>c.id));
   groups=tree.ordered.filter(c=>allowed.has(c.id));
   const sel=select([...groups.map(c=>[c.id,tree.path(c)]),['new','＋ New collection']],groups.find(c=>c.id===state.recent)?.id||groups[0]?.id||'new');
   sel.className='destination-picker';sel.setAttribute('aria-label','Destination collection');
   const name=input('New collection name');const update=()=>{name.hidden=sel.value!=='new';name.required=!name.hidden};sel.onchange=update;update();
-  if(!await ask(title,sel,name))return;
+  if(!await ask(title,...(description?[el('p',description)]:[]),sel,name))return;
   return s=>{
     const c=sel.value==='new'?collection(requireValue(name.value.trim(),'Enter a collection name.')):requireValue(locate(s,sel.value),'Collection was removed.');
     if(sel.value==='new')s.collections.push(c);s.recent=c.id;return c;
@@ -36,7 +37,7 @@ async function destination(title,groups=state.collections,accent=null){
 async function saveTabs(items,close=false,target=null,tags=[]){
   if(!items.length)return notify('No web pages to save.');
   const quantity=items.length===1?'1 tab':items.length+' tabs';
-  const dest=target?s=>requireValue(locate(s,target),'Collection was removed.'):await destination(close?'Save '+quantity+' and close unpinned tabs':'Save '+quantity);if(!dest)return;
+  const dest=target?s=>requireValue(locate(s,target),'Collection was removed.'):await destination(close?'Save links and close tabs?':'Save '+quantity,state.collections,null,close?'Saves links from this window, then closes the saved unpinned tabs. DOMY and pinned tabs stay open.':null);if(!dest)return;
   let added=0;
   await change(s=>{const c=dest(s);c.collapsed=false;s.recent=c.id;const urls=new Set(c.cards.map(x=>x.url));for(const t of items){if(!urls.has(t.url)){urls.add(t.url);c.cards.push({...makeCard(t.url,t.title,'',t.favIconUrl),tags:[...tags]});added++}}c.modified=Date.now()});
   let closed=0;
@@ -118,7 +119,16 @@ function inheritsColor(c){
   return Boolean(c.parentId && (c.inheritColor ?? !c.color));
 }
 const colorKey=c=>inheritsColor(c)?tree.byId.get(c.parentId)?.color||'':c.color;
-const tint=c=>(colors.find(([key])=>key===colorKey(c))||colors[0])[2];
+const customColor=value=>/^#[0-9a-f]{6}$/i.test(value);
+const colorHex=key=>customColor(key)?key:colors.find(([id])=>id===key)?.[2]||colors[0][2];
+const tint=c=>colorHex(colorKey(c));
+function colorDot(label,hex,pressed,action){
+  const button=btn('',action,'swatch');
+  button.title=label;button.setAttribute('aria-label',label);
+  button.setAttribute('aria-pressed',String(pressed));
+  button.style.setProperty('--swatch',hex);
+  return button;
+}
 function labeled(label,node){const wrap=el('label',label,'field');wrap.append(node);return wrap}
 async function edit(c=null,parentId=c?.parentId||''){
   const parent=select([['','Top level'],...state.collections.filter(g=>!g.parentId&&g.id!==c?.id).map(g=>[g.id,g.name])],parentId);
@@ -130,8 +140,11 @@ async function edit(c=null,parentId=c?.parentId||''){
   const inheritButton=btn('',()=>{inherit=true;syncColors()},'swatch inherit-swatch');
   inheritButton.title='Use parent color';inheritButton.setAttribute('aria-label',inheritButton.title);
   function syncColors(){
-    const effective=inherit&&parent.value?tint(tree.byId.get(parent.value)):colors.find(([key])=>key===selected)?.[2];
+    const effective=inherit&&parent.value?tint(tree.byId.get(parent.value)):colorHex(selected);
     $('#editor').style.setProperty('--dialog-tint',effective||colors[0][2]);
+    custom.value=customColor(selected)?selected:colorHex(selected);
+    custom.classList.toggle('has-custom-color',customColor(selected));
+    custom.style.setProperty('--swatch',custom.value);
     inheritButton.hidden=!parent.value;
     inheritButton.setAttribute('aria-pressed',String(inherit&&Boolean(parent.value)));
     for(const b of swatches.querySelectorAll('[data-color]'))
@@ -143,6 +156,10 @@ async function edit(c=null,parentId=c?.parentId||''){
     const swatch=btn('',()=>{selected=key;inherit=false;syncColors()},'swatch');
     swatch.style.setProperty('--swatch',hex);swatch.dataset.color=key;swatch.title=label;swatch.setAttribute('aria-label',label);swatch.setAttribute('aria-pressed',String(key===selected));swatches.append(swatch);
   }
+  const custom=el('input','','custom-swatch');
+  custom.type='color';custom.title='Choose custom color';custom.setAttribute('aria-label',custom.title);
+  custom.oninput=()=>{selected=custom.value;inherit=false;syncColors()};
+  swatches.append(custom);
   syncColors();
   if(!await ask(c?'Edit collection':parentId?'New subcollection':'New collection',labeled('Name',name),labeled('Parent collection',parent),labeled('Collection color',swatches)))return;
   const title=requireValue(name.value.trim(),'Enter a collection name.');
@@ -363,7 +380,7 @@ function groupView(c){
  const tools=bar(star,...(c.parentId?[]:[iconAction('New subcollection','subcollection',()=>edit(null,c.id))]),...(c.cards.length?[queue]:[]),actions([
   ['Add a link…',()=>addTo(c)],
   ['Edit collection',()=>edit(c)],
-  ...(c.cards.some(x=>web(x.url))?[['Open direct tabs',()=>openCards(c.cards)]]:[]),
+  ...(c.cards.some(x=>web(x.url))?[['Open all tabs in this collection',()=>openCards(c.cards)]]:[]),
   ...[-1,1].filter(step=>state.sort==='manual'&&siblings[position+step]).map(step=>[step<0?'Move up':'Move down',()=>change(s=>{s.sort='manual';moveSibling(s.collections,c.id,step)})]),
   ['Move to Trash',()=>discard(new Set([c.id]),true)]
  ]));
@@ -380,14 +397,38 @@ function groupView(c){
  if(visible.length>limit)a.append(btn('Show more · '+(visible.length-limit)+' remaining',()=>{shown.set(c.id,limit+48);render()},'more'));
  return a;
 }
+function toolbarMenu(label,text,options,value,apply){
+ const menu=el('details','','filters toolbar-menu');
+ const summary=el('summary',text);
+ summary.setAttribute('aria-label',label);
+ const panel=el('div','','filter-panel toolbar-options');
+ for(const [key,name] of options){
+   const item=btn(name,()=>{menu.open=false;return apply(key)},'toolbar-option');
+   item.setAttribute('aria-pressed',String(key===value));
+   panel.append(item);
+ }
+ menu.append(summary,panel);
+ return menu;
+}
 function home(){
  const tools=$('#tools'),content=$('#content');
  if(focusedCollection)tools.append(btn('← All collections',()=>nav('home'),'quiet'));
  const filters=el('details','','filters'),summary=el('summary',tag||color?'Filter •':'Filter'),panel=el('div','','filter-panel');
  const update=(type,value)=>{if(type==='color')color=value;else tag=value;chosen.clear();render()};
- panel.append(labeled('Color',pick([['','All colors'],['indigo','Indigo'],...colors.slice(1).map(([k,v])=>[k,v])],color,'Filter by color',v=>update('color',v))),labeled('Tag',pick([['','All tags'],...tabTags(state).map(t=>[t,t])],tag,'Filter by tag',v=>update('tag',v))));
+ const usedColors=new Set(state.collections.map(colorKey).filter(customColor));
+ const dots=bar(btn('All',()=>update('color',''),'all-colors'));
+ dots.firstChild.setAttribute('aria-label','All colors');
+ dots.firstChild.setAttribute('aria-pressed',String(!color));
+ for(const [key,label,hex] of [...colors,...[...usedColors].map(hex=>[hex,hex,hex])]){
+   const value=key||'indigo';
+   dots.append(colorDot(label,hex,color===value,()=>update('color',value)));
+ }
+ panel.append(el('div','Color','filter-label'),dots,labeled('Tag',pick([['','All tags'],...tabTags(state).map(t=>[t,t])],tag,'Filter by tag',v=>update('tag',v))));
  filters.append(summary,panel);
- const toolbar=bar(pick([['grid','Grid'],['card','Cards'],['list','List'],['compact','Compact']],state.view,'Layout',v=>change(s=>s.view=v)),pick([['manual','Custom order'],['modified','Last modified'],['alpha','Alphabetical'],['star','Starred first'],['created','Date created']],state.sort,'Sort collections',v=>change(s=>s.sort=v)),filters);
+ const layouts=[['grid','Grid'],['card','Cards'],['list','List'],['compact','Compact']];
+ const orders=[['manual','Custom order'],['modified','Last modified'],['alpha','Alphabetical'],['star','Starred first'],['created','Date created']];
+ const toolbar=bar(toolbarMenu('Layout',layouts.find(([k])=>k===state.view)?.[1]||'Layout',layouts,state.view,v=>change(s=>s.view=v)),
+   toolbarMenu('Sort collections',orders.find(([k])=>k===state.sort)?.[1]||'Sort',orders,state.sort,v=>change(s=>s.sort=v)),filters);
  toolbar.classList.add('toolbar');if(!selecting)toolbar.append(btn('Select tabs',()=>{selecting=true;chosen.clear();render()},'selection'));
  if(tag||color)toolbar.append(btn('Clear filters ×',()=>{tag=color='';render()},'chip'));tools.append(toolbar);
  const bulk=bar();bulk.id='bulk';tools.append(bulk);bulkTools();
@@ -416,9 +457,9 @@ function render(){
  const queuedIds=new Set(state.next);
  queuedUrls=new Set(state.collections.flatMap(c=>c.cards.filter(x=>queuedIds.has(x.id)).map(x=>x.url)));
  $('#create').hidden=page!=='home';
- $('#heading').textContent=names[page];if(page==='home'&&!focusedCollection)$('#heading').prepend(glyph('home'));$('#counts').textContent=state.collections.length+' collections · '+count(state)+' saved tabs';
- $('#nav').replaceChildren(...Object.entries(names).map(([k,v])=>{const button=btn(v,()=>nav(k),page===k?'active':'');button.prepend(glyph(k));return button}));
- if(focusedCollection&&page==='home'){const c=locate(state,focusedCollection);$('#heading').textContent=tree.path(c);$('#counts').textContent=c.cards.length+' saved tabs'}
+ $('#heading').textContent=names[page];$('#heading').prepend(glyph(page));$('#counts').textContent=state.collections.length+' collections · '+count(state)+' saved tabs';
+ $('#nav').replaceChildren(...Object.entries(names).filter(([k])=>k!=='dups').map(([k,v])=>{const button=btn(v,()=>nav(k),page===k?'active':'');button.prepend(glyph(k));return button}));
+ if(focusedCollection&&page==='home'){const c=locate(state,focusedCollection);$('#heading').textContent=tree.path(c);$('#heading').prepend(glyph('home'));$('#counts').textContent=c.cards.length+' saved tabs'}
  drawShortcuts();
  const tagNav=$('#tag-nav'),tags=tabTags(state);tagNav.replaceChildren();
  if(tags.length){tagNav.append(el('div','Tags','side-label'));for(const t of tags)tagNav.append(btn('# '+t,()=>filterTag(t),'shortcut tag-shortcut'))}
@@ -468,7 +509,9 @@ function renderDuplicates(out){
  $('#counts').textContent=sets.length+' repeated '+(sets.length===1?'URL':'URLs');
  for(const [url,copies] of sets){
    const block=el('article','','dupe-block');
-   block.append(itemLine(copies[0].x.title,url,favicon(url,copies[0].x.icon),el('span',copies.length+' copies','count')));
+   const source=itemLine(copies[0].x.title,'',favicon(url,copies[0].x.icon),el('span',copies.length+' copies','count'));
+   source.querySelector('.meta').replaceWith(addressLink(url));
+   block.append(source);
    for(const {c,x} of copies){
      const dot=el('i','','dot');dot.style.setProperty('--tint',tint(c));
      block.append(itemLine(tree.path(c),x.title,dot,trashCopyButton(c,x)));
@@ -481,9 +524,17 @@ async function purge(ids){
  if(!await ask(n===1?'Delete this item permanently?':'Empty Trash?',el('p','Permanently delete '+n+' trashed '+(n===1?'item':'items')+'? This cannot be undone.')))return;
  await change(s=>{s.trash=s.trash.filter(t=>!ids.has(t.value.id))});
 }
+function addressLink(url){
+ const address=el(web(url)?'a':'span',url,'trashed-url');
+ if(web(url)){address.href=url;address.target='_blank';address.rel='noopener noreferrer'}
+ return address;
+}
 function renderTrash(out){
  $('#counts').textContent=state.trash.length+' items in Trash';
- if(state.trash.length)$('#tools').append(btn('Empty Trash ('+state.trash.length+')…',()=>purge(new Set(state.trash.map(t=>t.value.id))),'danger-link'));
+ if(state.trash.length){
+   const empty=btn('Empty Trash',()=>purge(new Set(state.trash.map(t=>t.value.id))),'trash-action');
+   empty.prepend(glyph('trash'));$('#tools').append(empty);
+ }
  const groups=[...state.collections];
  for(const item of state.trash)if(item.kind==='group')
    groups.push(item.value,...(item.children||[]).map(child=>child.value));
@@ -494,19 +545,15 @@ function renderTrash(out){
    const path=t.sourcePath||(source?locations.path(source):t.parentName);
    const line=itemLine(group?path:v.title,group?'Collection · '+v.cards.length+' direct tabs'+(t.children?.length?' · '+t.children.length+' subcollections':''):path,
      group?glyph('home'):favicon(v.url,v.icon),btn('Restore',()=>restoreItem(v.id),'quiet'),
-     btn('Delete permanently…',()=>purge(new Set([v.id])),'danger-link'));
-   if(!group){
-     const address=el(web(v.url)?'a':'span',v.url,'trashed-url');
-     if(web(v.url)){address.href=v.url;address.target='_blank';address.rel='noopener noreferrer'}
-     line.querySelector('.item-label').append(address);
-   }
+     iconAction('Delete permanently','trash',()=>purge(new Set([v.id]))));
+   if(!group)line.querySelector('.item-label').append(addressLink(v.url));
    out.append(line);
  }
 }
 let tabsRevision=0;
 async function updateTabs(){
  const revision=++tabsRevision;
- const fresh=(await chrome.tabs.query({currentWindow:true})).filter(t=>web(t.url));
+ const fresh=(await chrome.tabs.query({currentWindow:true})).map(t=>({...t,url:t.pendingUrl||t.url})).filter(t=>web(t.url));
  if(revision!==tabsRevision)return;
  tabs=fresh;
  const o=$('#open');o.replaceChildren();
@@ -533,33 +580,46 @@ async function updateTabs(){
    draggable(button,'open',tab.id);o.append(button);
  }
  const unique=[...byAddress.values()].map(({tab})=>tab);
- o.append(btn('Save window · '+unique.length,()=>saveTabs(unique),'session'),
-   btn('Save and close…',()=>saveTabs([...tabs],true),'text-btn'));
+ o.append(btn('Save all '+unique.length+' '+(unique.length===1?'link':'links'),()=>saveTabs(unique),'session'),
+   btn('Save links & close tabs…',()=>saveTabs([...tabs],true),'text-btn'));
 }
 
 let tabsTimer;
 function scheduleTabs(){
- clearTimeout(tabsTimer);
- if(!document.hidden)tabsTimer=setTimeout(()=>updateTabs().catch(e=>notify(e.message)),80);
+ if(document.hidden||tabsTimer)return;
+ tabsTimer=setTimeout(()=>{tabsTimer=null;updateTabs().catch(e=>notify(e.message))},60);
 }
 for(const event of ['onCreated','onRemoved','onAttached','onDetached','onMoved'])chrome.tabs[event].addListener(scheduleTabs);
 chrome.tabs.onUpdated.addListener((_id,changes)=>{
- if(['url','title','favIconUrl','pinned'].some(key=>key in changes))scheduleTabs();
+ if(['url','pendingUrl','title','favIconUrl','pinned'].some(key=>key in changes))scheduleTabs();
 });
 document.addEventListener('visibilitychange',scheduleTabs);
-$('#import').onclick=()=>chooseFile('toby');$('#restore').onclick=()=>chooseFile('restore');
-function chooseFile(mode){fileMode=mode;const f=$('#file');f.value='';f.multiple=mode==='toby';f.click()}
+$('#duplicates').onclick=()=>nav('dups');
+$('#import').onclick=()=>chooseFile('bookmarks');$('#restore').onclick=()=>chooseFile('restore');
+function chooseFile(mode){fileMode=mode;const f=$('#file');f.value='';f.multiple=mode==='bookmarks';f.accept=mode==='restore'?'.json':'.json,.csv,.html,.htm';f.click()}
 $('#file').onchange=async e=>{try{
  const files=[...e.target.files];if(!files.length)return;
  if(fileMode==='restore'){const data=JSON.parse(await files[0].text());if(!['schedario','domy'].includes(data.format)||![1,2].includes(data.version))throw Error('Unrecognized backup format.');const restored=normalizeWorkspace(validate(data.state));
  if(await ask('Replace your current workspace?',el('p','This backup contains '+restored.collections.length+' collections and '+count(restored)+' tabs.')))await change(s=>{for(const key of ['collections','next','completed','trash','imports','layoutVersion','view','sort','recent','tagSuggestions'])s[key]=restored[key];sideFolds.clear();chosen.clear();shown.clear();filterFolds.clear();selecting=false;focusedCollection='';page='home';query=tag=color=''});return}
  const imports=[];for(const f of files){const bytes=await f.arrayBuffer();const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
- if(!state.imports.includes(hash)&&!imports.some(x=>x.hash===hash))imports.push({hash,groups:convertToby(JSON.parse(new TextDecoder().decode(bytes)))})}
+ if(!state.imports.includes(hash)&&!imports.some(x=>x.hash===hash))imports.push({hash,groups:importBookmarks(new TextDecoder().decode(bytes),f.name)})}
  if(!imports.length)return notify('These files have already been imported.');
  const groups=imports.flatMap(x=>x.groups);
+ if(!groups.length)return notify('No web links found in these files.');
  if(await ask('Import these collections?',el('p',groups.map(c=>c.name+' ('+c.cards.length+')').join(' · '))))await change(s=>{for(const x of imports)if(!s.imports.includes(x.hash)){s.collections.push(...x.groups);s.imports.push(x.hash)}page='home'});
  }catch(err){notify(err.message)}};
-$('#backup').onclick=async()=>{try{const s=await access(),url=URL.createObjectURL(new Blob([JSON.stringify({format:'domy',version:2,state:s})],{type:'application/json'}));const a=el('a');a.href=url;a.download='domy-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}catch(e){notify(e.message)}};
+async function exportFile(format){
+ try{
+   const s=await access();
+   const html=format==='html';
+   const content=html?bookmarkHtml(s.collections):JSON.stringify({format:'domy',version:2,state:s});
+   const url=URL.createObjectURL(new Blob([content],{type:html?'text/html;charset=utf-8':'application/json'}));
+   const a=el('a');a.href=url;a.download='domy-'+new Date().toISOString().slice(0,10)+'.'+format;a.click();
+   setTimeout(()=>URL.revokeObjectURL(url),30000);
+ }catch(e){notify(e.message)}
+}
+$('#backup').onclick=()=>exportFile('json');
+$('#export-html').onclick=()=>exportFile('html');
 const finder=$('#finder'),needle=$('#needle');
 let searchState, searchUrls;
 function indexedUrls(){

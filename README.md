@@ -39,3 +39,9 @@ Pin DOMY from the browser’s Extensions menu. On any web page, click its checkm
 With Node.js 22.12 or newer, run `node --test tests/*.mjs` from the repository root. The scenarios exercise the same model used by the extension.
 
 Created by [Domenico Luciani](https://domenicoluciani.com). Released under the [MIT License](LICENSE).
+
+### Bookmark files
+
+Open **Tools → Import bookmarks** to add Toby v3 JSON, browser bookmarks HTML, CSV or a JSON array of links. CSV needs a `url` column. CSV and generic JSON also accept `title`, `collection`, `note` and `tags`. HTML imports group links by folder path.
+
+Use **Export bookmarks (HTML)** for browsers and Toby. Use **Export backup (JSON)** and **Restore backup** to transfer a complete DOMY workspace, including settings, tags, Next and Trash.

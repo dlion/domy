@@ -63,7 +63,9 @@ const crypto = require('node:crypto');
       assert.equal(await child.evaluate(node=>node.style.getPropertyValue('--tint')),
         await page.locator('.collection').first().evaluate(node=>node.style.getPropertyValue('--tint')));
       for(const layout of ['compact','list','card','grid']){
-        await page.getByLabel('Layout',{exact:true}).selectOption(layout);
+        await page.getByLabel('Layout',{exact:true}).click();
+        const name={compact:'Compact',list:'List',card:'Cards',grid:'Grid'}[layout];
+        await page.locator('.toolbar-menu[open]').getByRole('button',{name,exact:true}).click();
         await page.locator('.items.'+layout+' .completion-mark').first().waitFor();
         await page.emulateMedia({colorScheme:'dark'});
         await page.screenshot({path:path.resolve('docs/'+layout+'-preview.png')});
@@ -109,11 +111,24 @@ const crypto = require('node:crypto');
       await page.keyboard.press('Escape');
       await page.locator('.filters > summary').click();
       await page.locator('#bulk').getByRole('button',{name:'Done',exact:true}).click();
+      const imported=await page.evaluate(async () => {
+        const {importBookmarks,bookmarkHtml}=await import('./bookmark-files.js');
+        const {collection,makeCard}=await import('./model.js');
+        const root=collection('Folder <one>'),child=collection('Nested');
+        child.parentId=root.id;
+        child.cards.push(makeCard('https://example.test/?x=1&y=2','One & two'));
+        return importBookmarks(bookmarkHtml([root,child]),'bookmarks.html')
+          .flatMap(group=>group.cards.map(card=>[group.name,card.url,card.title]));
+      });
+      assert.deepEqual(imported,[['Folder <one> › Nested','https://example.test/?x=1&y=2','One & two']]);
+      await page.locator('.filters:not(.toolbar-menu)>summary').click();
+      await page.getByRole('button',{name:'Red',exact:true}).click();
+      await page.getByRole('button',{name:'Clear filters ×',exact:true}).click();
       const readState = p => p.evaluate(async () => (await import('./db.js')).access());
       const expected = await readState(page);
-      await page.getByText('Import & backup',{exact:true}).click();
+      await page.getByText('Tools',{exact:true}).click();
       const download = page.waitForEvent('download');
-      await page.getByRole('button',{name:'Export backup'}).click();
+      await page.getByRole('button',{name:'Export backup (JSON)',exact:true}).click();
       const backup = path.join(process.env.RUNNER_TEMP,'workspace.json');
       await (await download).saveAs(backup);
       await context.close();
@@ -121,7 +136,7 @@ const crypto = require('node:crypto');
       const target = await context.newPage();
       await target.goto('chrome-extension://' + id + '/index.html');
       await target.getByText('0 collections · 0 saved tabs').waitFor();
-      await target.getByText('Import & backup',{exact:true}).click();
+      await target.getByText('Tools',{exact:true}).click();
       const chooser = target.waitForEvent('filechooser');
       await target.getByRole('button',{name:'Restore backup'}).click();
       await (await chooser).setFiles(backup);
