@@ -135,9 +135,12 @@ const crypto = require('node:crypto');
       await page.getByRole('button',{name:'Duplicates',exact:true}).click();
       await page.locator('.dupe-block a[href]').first().waitFor();
       await page.locator('#nav').getByRole('button',{name:'Collections',exact:true}).click();
-      const htmlDownload=page.waitForEvent('download');
-      await page.getByRole('button',{name:'Export bookmarks (HTML)',exact:true}).click();
-      assert.match((await htmlDownload).suggestedFilename(),/\.html$/);
+      await page.getByText('Tools',{exact:true}).click();
+      const [htmlDownload]=await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('button',{name:'Export bookmarks (HTML)',exact:true}).click()
+      ]);
+      assert.match(htmlDownload.suggestedFilename(),/\.html$/);
       const download = page.waitForEvent('download');
       await page.getByRole('button',{name:'Export backup (JSON)',exact:true}).click();
       const backup = path.join(process.env.RUNNER_TEMP,'workspace.json');
