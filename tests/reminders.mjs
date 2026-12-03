@@ -57,3 +57,16 @@ test('reminders follow a moved link and pause in Trash until restored',()=>{
   assert.equal(reminderSchedule(state,now+11).due.length,0);
   assert.equal(validate(JSON.parse(JSON.stringify(state))).reminders.length,2);
 });
+
+test('starting again from a collection replaces an overdue reminder without carrying its snooze count',()=>{
+  const {state,card}=fixture();
+  const old=saveReminder(state,'card',card.id,now+100,time,{now});
+  old.snoozes=3;
+  old.processedAt=now+100;
+  old.delivery='failed';
+  const next=saveReminder(state,'card',card.id,now+300,time,{now:now+200,fresh:true});
+  assert.equal(state.reminders.length,1);
+  assert.notEqual(next.id,old.id);
+  assert.equal(next.snoozes,0);
+  assert.equal(next.delivery,undefined);
+});

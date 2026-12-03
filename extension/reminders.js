@@ -19,7 +19,8 @@ export function validReminders(reminders) {
       || typeof reminder.id!=='string'||!reminder.id||ids.has(reminder.id)
       || typeof reminder.targetId!=='string'||!reminder.targetId
       || !validDate(reminder.dueAt)||!Number.isSafeInteger(reminder.snoozes)||reminder.snoozes<0
-      || (reminder.processedAt!=null&&!validDate(reminder.processedAt)))return false;
+      || (reminder.processedAt!=null&&!validDate(reminder.processedAt))
+      || (reminder.delivery!==undefined&&!['sent','blocked','failed'].includes(reminder.delivery)))return false;
     const target=reminderKey(reminder.kind,reminder.targetId);
     if(targets.has(target))return false;
     ids.add(reminder.id);targets.add(target);
@@ -50,16 +51,21 @@ export function parseReminderDate(date,time,now=Date.now()) {
 export const requiresSnoozeConfirmation=(reminder,dueAt)=>
   Boolean(reminder&&dueAt>reminder.dueAt&&reminder.snoozes>=3);
 
-export function saveReminder(state,kind,targetId,dueAt,time,{confirmed=false,now=Date.now()}={}) {
+export function saveReminder(state,kind,targetId,dueAt,time,{confirmed=false,fresh=false,now=Date.now()}={}) {
   if(!validDate(dueAt)||dueAt<=now||!validReminderTime(time))throw Error('Choose a time in the future.');
   if(!reminderTargets(state.collections).has(reminderKey(kind,targetId)))throw Error('This item is no longer available.');
-  const current=state.reminders.find(r=>r.kind===kind&&r.targetId===targetId);
+  let current=state.reminders.find(r=>r.kind===kind&&r.targetId===targetId);
+  if(fresh&&current&&current.dueAt<=now){
+    state.reminders=state.reminders.filter(r=>r.id!==current.id);
+    current=null;
+  }
   if(requiresSnoozeConfirmation(current,dueAt)&&!confirmed)throw Error('Confirm that you want to keep this reminder.');
   if(current){
     if(dueAt===current.dueAt)return current;
     if(dueAt>current.dueAt)current.snoozes++;
     current.dueAt=dueAt;
     delete current.processedAt;
+    delete current.delivery;
   }else{
     state.reminders.push({id:crypto.randomUUID(),kind,targetId,dueAt,snoozes:0});
   }

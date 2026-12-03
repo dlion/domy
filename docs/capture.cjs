@@ -333,7 +333,7 @@ const crypto = require('node:crypto');
       await editor.getByLabel('Date',{exact:true}).fill(future[0]);
       await editor.getByLabel('Time',{exact:true}).fill('08:30');
       await editor.getByRole('button',{name:'Save',exact:true}).click();
-      await firstLink.getByRole('button',{name:'Edit reminder',exact:true}).waitFor();
+      await firstLink.getByRole('button',{name:'View reminder',exact:true}).waitFor();
       await target.waitForFunction(async ()=>Boolean(await chrome.alarms.get('domy-reminders')));
       await target.locator('.group-head summary[aria-label="Collection actions"]').click();
       await target.locator('.group-head').getByRole('button',{name:'Set reminder…'}).click();
@@ -341,8 +341,9 @@ const crypto = require('node:crypto');
       assert.equal(await editor.getByLabel('Date',{exact:true}).inputValue(),'');
       await editor.getByLabel('Date',{exact:true}).fill(future[1]);
       await editor.getByRole('button',{name:'Save',exact:true}).click();
-      await target.locator('#nav').getByRole('button',{name:'Reminders',exact:true}).click();
-      await target.getByText('0 due · 2 upcoming',{exact:true}).waitFor();
+      await firstLink.getByRole('button',{name:'View reminder',exact:true}).click();
+      await target.getByText('0 overdue · 2 upcoming',{exact:true}).waitFor();
+      await target.waitForFunction(()=>document.activeElement?.classList.contains('reminder-row')&&document.activeElement.textContent.includes('First'));
       const scheduled=target.locator('.reminder-row').filter({has:target.getByText('First',{exact:true})});
       const reminderId=await scheduled.getAttribute('data-reminder');
       for(let index=1;index<=4;index++){
@@ -368,8 +369,40 @@ const crypto = require('node:crypto');
         await access(s=>{s.reminders[0].dueAt=Date.now()-1});
         await chrome.runtime.sendMessage({type:'sync-reminders'});
       });
-      await target.getByText('1 due · 0 upcoming',{exact:true}).waitFor();
+      await target.getByText('1 overdue · 0 upcoming',{exact:true}).waitFor();
+      const overdue=target.locator('.reminder-overdue');
+      await overdue.locator('.overdue-badge').filter({hasText:'Overdue'}).waitFor();
       assert((await readState(target)).reminders[0].processedAt);
+      assert(['sent','blocked','failed'].includes((await readState(target)).reminders[0].delivery));
+      await target.getByRole('button',{name:'Test notification',exact:true}).click();
+      await target.locator('#tools [role=status]').getByText(/Brave/).waitFor();
+      await target.locator('#nav').getByRole('button',{name:'Collections',exact:true}).click();
+      assert.equal(await target.locator('.group-head .reminder-indicator').count(),0);
+      await target.locator('.group-head summary[aria-label="Collection actions"]').click();
+      await target.locator('.group-head').getByRole('button',{name:'Set reminder…'}).click();
+      assert.equal(await editor.getByLabel('Date',{exact:true}).inputValue(),'');
+      await editor.getByLabel('Date',{exact:true}).fill(future[0]);
+      await editor.getByRole('button',{name:'Save',exact:true}).click();
+      await target.locator('.group-head .reminder-indicator').waitFor();
+      assert.equal((await readState(target)).reminders[0].snoozes,0);
+
+      await context.route('https://example.test/other-window',route=>route.fulfill({
+        contentType:'text/html',body:'<title>Other window fixture</title>'
+      }));
+      const extraWindow=await target.evaluate(async ()=>{
+        const window=await chrome.windows.create({url:'https://example.test/other-window',focused:false});
+        return window.id;
+      });
+      const scope=target.getByLabel('Open tabs scope');
+      assert.equal(await scope.inputValue(),'all');
+      const otherTab=target.locator('#open .window-tabs').filter({hasText:'Other window fixture'});
+      await otherTab.waitFor();
+      await scope.selectOption('current');
+      await otherTab.waitFor({state:'detached'});
+      await scope.selectOption('all');
+      await otherTab.locator('.live').click();
+      await target.getByRole('button',{name:'Other window fixture',exact:true}).waitFor();
+      await target.evaluate(id=>chrome.windows.remove(id),extraWindow);
 
 
 

@@ -16,7 +16,30 @@ const completedByRef=new Map(), completedByUrl=new Map();
 const collectionCopies=new Map();
 let activeReminders=new Map();
 const reminderDate=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
-const getReminder=(kind,targetId)=>activeReminders.get(reminderKey(kind,targetId));
+const getReminder=(kind,targetId)=>{
+  const reminder=activeReminders.get(reminderKey(kind,targetId));
+  return reminder?.dueAt>Date.now()?reminder:null;
+};
+let expiryTimer;
+const observedDue=new Set();
+let observedInitialReminders=false;
+function refreshReminderClock(){
+  clearTimeout(expiryTimer);
+  const now=Date.now(), targets=reminderTargets(state.collections);
+  const due=state.reminders.filter(r=>r.dueAt<=now&&targets.has(reminderKey(r.kind,r.targetId)));
+  const newDue=due.filter(r=>!observedDue.has(r.id));
+  observedDue.clear();
+  for(const reminder of due)observedDue.add(reminder.id);
+  if(observedInitialReminders&&newDue.length)
+    notify(newDue.length===1?'A reminder is overdue. Open Reminders to review it.':newDue.length+' reminders are overdue.');
+  observedInitialReminders=true;
+  const upcoming=state.reminders.filter(r=>r.dueAt>now&&targets.has(reminderKey(r.kind,r.targetId)));
+  if(upcoming.length){
+    const next=upcoming.reduce((time,r)=>Math.min(time,r.dueAt),Infinity);
+    expiryTimer=setTimeout(()=>{render();syncReminderWorker()},Math.min(next-now+5,2147483647));
+  }
+  return due.length;
+}
 const locate=(s,id)=>s.collections.find(c=>c.id===id);
 const owner=(s,id)=>s.collections.find(c=>c.cards.some(x=>x.id===id));
 const count=s=>s.collections.reduce((n,c)=>n+c.cards.length,0);
@@ -51,13 +74,16 @@ async function destination(title,groups=state.collections,accent=null,descriptio
 async function saveTabs(items,close=false,target=null,tags=[]){
   if(!items.length)return notify('No web pages to save.');
   const quantity=items.length===1?'1 tab':items.length+' tabs';
-  const dest=target?s=>requireValue(locate(s,target),'Collection was removed.'):await destination(close?'Save links and close tabs?':'Save '+quantity,state.collections,null,close?'Saves links from this window, then closes the saved unpinned tabs. DOMY and pinned tabs stay open.':null);if(!dest)return;
+  const dest=target?s=>requireValue(locate(s,target),'Collection was removed.'):await destination(close?'Save links and close tabs?':'Save '+quantity,state.collections,null,close?'Saves links from '+(windowNames.get(items[0].windowId)||'the selected window')+', then closes saved unpinned tabs. At least one tab remains open.':null);if(!dest)return;
   let added=0;
   await change(s=>{const c=dest(s);c.collapsed=false;s.recent=c.id;const urls=new Set(c.cards.map(x=>x.url));for(const t of items){if(!urls.has(t.url)){urls.add(t.url);c.cards.push({...makeCard(t.url,t.title,'',t.favIconUrl),tags:[...tags]});added++}}c.modified=Date.now()});
   let closed=0;
   if(close)for(const t of items.filter(t=>!t.pinned)){
     const current=await chrome.tabs.get(t.id).catch(()=>null);
-    if(current?.url===t.url&&!current.pendingUrl&&!current.pinned&&current.windowId===t.windowId){try{await chrome.tabs.remove(t.id);closed++}catch(error){if(await chrome.tabs.get(t.id).catch(()=>null))throw error}}
+    if(current?.url===t.url&&!current.pendingUrl&&!current.pinned&&current.windowId===t.windowId){
+      const remaining=await chrome.tabs.query({windowId:t.windowId}).catch(()=>[]);
+      if(remaining.length<=1)continue;
+      try{await chrome.tabs.remove(t.id);closed++}catch(error){if(await chrome.tabs.get(t.id).catch(()=>null))throw error}}
   }
   notify('Saved '+added+' · already saved '+(items.length-added)+(close?' · closed '+closed:''));
 }
@@ -131,16 +157,22 @@ function iconAction(label,name,fn){
 function reminderButton(kind,targetId){
   const reminder=getReminder(kind,targetId);
   if(!reminder)return null;
-  const control=iconAction('Edit reminder','reminders',()=>editReminder(kind,targetId));
+  const control=iconAction('View reminder','reminders',()=>{
+    nav('reminders');
+    const row=document.getElementById('reminder-'+reminder.id);
+    row?.focus({preventScroll:true});
+    row?.scrollIntoView({block:'center'});
+  });
   control.classList.add('reminder-indicator');
   control.title='Reminder · '+reminderDate.format(reminder.dueAt);
   return control;
 }
 
-async function editReminder(kind,targetId){
+async function editReminder(kind,targetId,fromList=false){
   const target=reminderTargets(state.collections).get(reminderKey(kind,targetId));
   if(!target)return notify('This item is no longer available.');
-  const current=getReminder(kind,targetId);
+  const previous=activeReminders.get(reminderKey(kind,targetId));
+  const current=fromList?previous:getReminder(kind,targetId);
   const parts=current?localDateParts(new Date(current.dueAt)):null;
   const day=el('input'),time=el('input');
   day.type='date';time.type='time';day.required=time.required=true;
@@ -155,7 +187,7 @@ async function editReminder(kind,targetId){
   const dueAt=parseReminderDate(day.value,time.value);
   const checkCurrent=s=>{
     const actual=s.reminders.find(r=>r.kind===kind&&r.targetId===targetId);
-    if(actual?.id!==current?.id||actual?.dueAt!==current?.dueAt||actual?.snoozes!==current?.snoozes)
+    if(actual?.id!==previous?.id||actual?.dueAt!==previous?.dueAt||actual?.snoozes!==previous?.snoozes)
       throw Error('This reminder changed. Reopen it to try again.');
   };
   let confirmed=false;
@@ -173,7 +205,7 @@ async function editReminder(kind,targetId){
     }
     if(!confirmed)return;
   }
-  await change(s=>{checkCurrent(s);saveReminder(s,kind,targetId,dueAt,time.value,{confirmed})});
+  await change(s=>{checkCurrent(s);saveReminder(s,kind,targetId,dueAt,time.value,{confirmed,fresh:!current})});
   notify('Reminder set for '+reminderDate.format(dueAt)+'.');
 }
 
@@ -633,6 +665,7 @@ function render(){
  for(const group of state.collections){
    for(const url of new Set(group.cards.map(card=>card.url)))collectionCopies.set(url,(collectionCopies.get(url)||0)+1);
  }
+ const overdue=refreshReminderClock();
  activeReminders=new Map(state.reminders.map(r=>[reminderKey(r.kind,r.targetId),r]));
  tree=hierarchy(sortedCollections());
  if(focusedCollection&&!locate(state,focusedCollection))focusedCollection='';
@@ -643,7 +676,14 @@ function render(){
  }
  $('#create').hidden=page!=='home';
  $('#heading').textContent=names[page];$('#heading').prepend(glyph(page));$('#counts').textContent=state.collections.length+' collections · '+count(state)+' saved tabs';
- $('#nav').replaceChildren(...Object.entries(names).filter(([k])=>k!=='dups').map(([k,v])=>{const button=btn(v,()=>nav(k),page===k?'active':'');button.prepend(glyph(k));return button}));
+ $('#nav').replaceChildren(...Object.entries(names).filter(([k])=>k!=='dups').map(([k,v])=>{const button=btn(v,()=>nav(k),page===k?'active':'');button.prepend(glyph(k));
+   if(k==='reminders'&&overdue){
+     const badge=el('span',String(overdue),'reminder-count');
+     badge.title=overdue+' overdue';
+     button.setAttribute('aria-label','Reminders · '+badge.title);
+     button.append(badge);
+   }
+   return button}));
  if(focusedCollection&&page==='home'){const c=locate(state,focusedCollection);$('#heading').textContent=tree.path(c);$('#heading').prepend(glyph('home'));$('#counts').textContent=c.cards.length+' saved tabs'}
  drawShortcuts();
  const tagNav=$('#tag-nav'),tags=tabTags(state);tagNav.replaceChildren();
@@ -669,8 +709,17 @@ function renderReminders(out){
     const target=targets.get(reminderKey(reminder.kind,reminder.targetId));
     if(target)(reminder.dueAt<=now?due:upcoming).push({reminder,target});
   }
-  $('#counts').textContent=due.length+' due · '+upcoming.length+' upcoming';
-  for(const [title,entries] of [['Due',due],['Upcoming',upcoming]]){
+  $('#counts').textContent=due.length+' overdue · '+upcoming.length+' upcoming';
+  const notification=el('p','','meta');
+  const test=btn('Test notification',async()=>{
+    notification.textContent='';
+    const {delivery}=await chrome.runtime.sendMessage({type:'test-reminder-notification'});
+    notification.textContent=delivery==='sent'?'Brave accepted the notification. If you did not see a banner, check Brave in macOS Notifications and your Focus mode.':
+      delivery==='blocked'?'Brave has blocked DOMY notifications. Overdue reminders still appear here.':'Brave could not show the test notification. Overdue reminders still appear here.';
+  },'quiet');
+  notification.setAttribute('role','status');
+  $('#tools').append(bar(test,notification));
+  for(const [title,entries] of [['Overdue',due],['Upcoming',upcoming]]){
     if(!entries.length)continue;
     out.append(el('h2',title,'section-heading'));
     for(const {reminder,target} of entries){
@@ -679,10 +728,21 @@ function renderReminders(out){
       const line=itemLine(target.card?target.title:tree.path(target.group),
         path+reminderDate.format(reminder.dueAt)+' · Postponed '+count+(count===1?' time':' times'),
         glyph('reminders'),btn('Show',()=>openReminder(reminder.id),'quiet'),
-        btn('Edit',()=>editReminder(reminder.kind,reminder.targetId),'quiet'),
+        btn('Edit',()=>editReminder(reminder.kind,reminder.targetId,true),'quiet'),
         iconAction('Remove reminder','trash',()=>change(s=>{s.reminders=s.reminders.filter(r=>r.id!==reminder.id)})));
       line.classList.add('reminder-row');
       line.dataset.reminder=reminder.id;
+      line.id='reminder-'+reminder.id;
+      line.tabIndex=-1;
+      if(reminder.dueAt<=now){
+        line.classList.add('reminder-overdue');
+        const label=line.querySelector('.item-label');
+        label.prepend(el('span','Overdue','overdue-badge'));
+        if(reminder.delivery==='blocked'||reminder.delivery==='failed'||(reminder.processedAt&&!reminder.delivery)){
+          const text={blocked:'Notification blocked by Brave',failed:'Notification failed'}[reminder.delivery]||'Notification delivery unverified';
+          label.append(el('span',text,'meta'));
+        }
+      }
       applyTint(line,tint(target.group));
       out.append(line);
     }
@@ -790,16 +850,47 @@ function renderTrash(out){
  }
 }
 let tabsRevision=0;
+let windowScope=localStorage.getItem('domy-window-scope')==='current'?'current':'all';
+const windowNames=new Map();
+$('#window-scope').value=windowScope;
+$('#window-scope').onchange=()=>{
+ windowScope=$('#window-scope').value;
+ localStorage.setItem('domy-window-scope',windowScope);
+ updateTabs().catch(error=>notify(error.message));
+};
 async function updateTabs(){
  const revision=++tabsRevision;
- const fresh=(await chrome.tabs.query({currentWindow:true})).map(t=>({...t,url:t.pendingUrl||t.url})).filter(t=>web(t.url));
+ const [current,windows]=await Promise.all([
+   chrome.windows.getCurrent(),
+   chrome.windows.getAll({windowTypes:['normal'],populate:true})
+ ]);
  if(revision!==tabsRevision)return;
- tabs=fresh;
- const o=$('#open');o.replaceChildren();
- if(!tabs.length){o.append(el('p','Open a web page in this window to save it.','empty'));return}
- o.append(el('p','Drag a tab to a collection.','hint'));
+ const visible=windows.filter(window=>window.incognito===current.incognito)
+   .sort((a,b)=>a.id===current.id?-1:b.id===current.id?1:a.id-b.id);
+ const groups=[];
+ windowNames.clear();
+ let others=0;
+ for(const window of visible){
+   const label=window.id===current.id?'This window':'Window '+ ++others;
+   windowNames.set(window.id,label);
+   if(windowScope==='current'&&window.id!==current.id)continue;
+   const links=(window.tabs||[]).map(t=>({...t,url:t.pendingUrl||t.url})).filter(t=>web(t.url));
+   if(links.length)groups.push({label,links});
+ }
+ tabs=groups.flatMap(group=>group.links);
+ const out=$('#open');out.replaceChildren();
+ if(!tabs.length){out.append(el('p','Open a web page to save it.','empty'));return}
+ out.append(el('p','Drag a tab to a collection.','hint'));
+ for(const group of groups){
+   const section=el('section','','window-tabs');
+   if(windowScope==='all')section.append(el('h3',group.label,'window-title'));
+   renderWindowTabs(section,group.links);
+   out.append(section);
+ }
+}
+function renderWindowTabs(o,links){
  const byAddress=new Map();
- for(const tab of tabs){
+ for(const tab of links){
    const existing=byAddress.get(tab.url);
    if(existing)existing.count++;
    else byAddress.set(tab.url,{tab,count:1});
@@ -820,7 +911,7 @@ async function updateTabs(){
  }
  const unique=[...byAddress.values()].map(({tab})=>tab);
  o.append(btn('Save all '+unique.length+' '+(unique.length===1?'link':'links'),()=>saveTabs(unique),'session'),
-   btn('Save links & close tabs…',()=>saveTabs([...tabs],true),'text-btn'));
+   btn('Save links & close tabs…',()=>saveTabs(links,true),'text-btn'));
 }
 
 let tabsTimer;
@@ -832,7 +923,14 @@ for(const event of ['onCreated','onRemoved','onAttached','onDetached','onMoved']
 chrome.tabs.onUpdated.addListener((_id,changes)=>{
  if(['url','pendingUrl','title','favIconUrl','pinned'].some(key=>key in changes))scheduleTabs();
 });
-document.addEventListener('visibilitychange',scheduleTabs);
+chrome.windows.onCreated.addListener(scheduleTabs);
+chrome.windows.onRemoved.addListener(scheduleTabs);
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)return;
+ scheduleTabs();
+ if(state)render();
+ syncReminderWorker();
+});
 $('#duplicates').onclick=()=>nav('dups');
 $('#import').onclick=()=>chooseFile('bookmarks');$('#restore').onclick=()=>chooseFile('restore');
 function chooseFile(mode){fileMode=mode;const f=$('#file');f.value='';f.multiple=mode==='bookmarks';f.accept=mode==='restore'?'.json':'.json,.csv,.html,.htm';f.click()}

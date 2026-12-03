@@ -5,6 +5,20 @@ const alarmName='domy-reminders', prefix='domy-reminder:';
 const notificationId=reminder=>prefix+reminder.id+':'+reminder.dueAt;
 let pending=Promise.resolve();
 
+async function showNotification(id,message){
+  try{
+    if(await chrome.notifications.getPermissionLevel()==='denied')return 'blocked';
+    const result=await chrome.notifications.create(id,{
+      type:'basic',iconUrl:chrome.runtime.getURL('icons/domy-128.png'),
+      title:'DOMY reminder',message,requireInteraction:true
+    });
+    return result?'sent':'failed';
+  }catch(error){
+    console.warn('DOMY could not display a reminder notification',error);
+    return 'failed';
+  }
+}
+
 async function reconcile() {
   let snapshot=await access();
   const now=Date.now();
@@ -24,25 +38,35 @@ async function reconcile() {
   await Promise.all(Object.keys(existing).filter(key=>key.startsWith(prefix)&&!current.has(key))
     .map(key=>chrome.notifications.clear(key).catch(()=>{})));
 
+  if(due.length){
+    const results=[];
+    for(const {reminder,target} of due){
+      results.push({id:reminder.id,dueAt:reminder.dueAt,
+        delivery:await showNotification(notificationId(reminder),target.title+' · Review in DOMY')});
+    }
+    await access(state=>{
+      for(const result of results){
+        const reminder=state.reminders.find(r=>r.id===result.id&&r.dueAt===result.dueAt);
+        if(reminder)reminder.delivery=result.delivery;
+      }
+    });
+  }
+
   const alarm=await chrome.alarms.get(alarmName);
   if(next!==null){
     if(!alarm||alarm.scheduledTime!==next)await chrome.alarms.create(alarmName,{when:next});
   }else if(alarm)await chrome.alarms.clear(alarmName);
 
-  for(const {reminder,target} of due){
-    try{
-      await chrome.notifications.create(notificationId(reminder),{
-        type:'basic',iconUrl:'icons/domy-128.png',title:'DOMY reminder',
-        message:target.title+' · Review in DOMY'
-      });
-    }catch(error){console.warn('DOMY could not display a reminder notification',error)}
-  }
 }
 function schedule(){
   pending=pending.then(reconcile).catch(error=>console.error('DOMY reminder scheduling failed',error));
   return pending;
 }
 chrome.runtime.onMessage.addListener((message,_sender,respond)=>{
+  if(message?.type==='test-reminder-notification'){
+    showNotification('domy-reminder-test','Test notification from DOMY.').then(delivery=>respond({delivery}));
+    return true;
+  }
   if(message?.type!=='sync-reminders')return false;
   schedule().then(()=>respond({ok:true}));
   return true;

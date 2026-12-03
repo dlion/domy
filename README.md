@@ -39,11 +39,15 @@ With Node.js 22.12 or newer, run `node --test tests/*.mjs` from the repository r
 
 Created by [Domenico Luciani](https://domenicoluciani.com). Released under the [MIT License](LICENSE).
 
+### Open tabs
+
+Use **All windows** to save or drag web tabs from any open browser window. Each window has its own save and close actions. Switch to **Current window** to see a single window.
+
 ### Reminders
 
 Choose **Set reminder…** from a link or collection menu. DOMY remembers your last chosen time. **Reminders** lists upcoming and due items, lets you edit or remove them, and shows the number of postponements. From the fourth postponement onward, DOMY asks if you still want the reminder. Clicking a reminder shows the saved item inside DOMY.
 
-Reminders work locally. Brave can catch up on reminders when it restarts or wakes. Desktop notifications depend on your operating system settings. Items in Trash keep their reminder paused until restored.
+Reminders work locally. Brave can catch up on reminders when it restarts or wakes. Overdue reminders show a highlighted row and a count in the sidebar. Use **Test notification** in Reminders to check whether Brave accepts a desktop notification. Desktop banners depend on your operating system settings. Items in Trash keep their reminder paused until restored.
 
 ### Bookmark files
 
