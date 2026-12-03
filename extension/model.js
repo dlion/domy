@@ -1,9 +1,10 @@
+import {pruneReminders,validReminders,validReminderTime} from './reminders.js';
 import {collectionColor,colorHex,isCustomColor} from './collection-colors.js';
 import {hierarchy} from './hierarchy.js';
 
 export const id = () => crypto.randomUUID();
 export const collection = name => ({id:id(),name,star:false,collapsed:false,color:'',tags:[],created:Date.now(),modified:Date.now(),cards:[]});
-export const initial = () => ({collections:[],next:[],completed:[],trash:[],imports:[],layoutVersion:3,view:'list',sort:'manual',recent:''});
+export const initial = () => ({collections:[],next:[],completed:[],reminders:[],lastReminderTime:'',trash:[],imports:[],layoutVersion:3,view:'list',sort:'manual',recent:''});
 export function web(url) {
   try {return ['https:', 'http:'].includes(new URL(url).protocol)} catch {return false}
 }
@@ -24,6 +25,8 @@ export function convertToby(data) {
 export function validate(s) {
   const check = ok=>{if(!ok) throw Error('Invalid or incomplete backup.')};
   check(s&&['collections','next','imports','trash'].every(k=>Array.isArray(s[k])));
+  check(s.reminders===undefined||validReminders(s.reminders));
+  check(s.lastReminderTime===undefined||s.lastReminderTime===''||validReminderTime(s.lastReminderTime));
   const ids=new Set();
   const item=x=>{check(x&&typeof x.id==='string'&&x.id&&!ids.has(x.id));ids.add(x.id)};
   const validTags=t=>t===undefined||(Array.isArray(t)&&t.every(v=>typeof v==='string'));
@@ -77,6 +80,7 @@ export function normalizeWorkspace(s) {
   }
   s.tagSuggestions = [...vocabulary];
   s.completed ||= [];
+  pruneReminders(s);
   if (s.next.length) {
     const requested = new Set(s.next);
     const groups = new Map();

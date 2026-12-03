@@ -1,11 +1,13 @@
 {
   "manifest_version": 3,
   "name": "DOMY",
-  "version": "0.8.2",
+  "version": "0.9.0",
   "description": "Organize open tabs into personal collections on every new tab.",
   "permissions": [
     "tabs",
-    "favicon"
+    "favicon",
+    "alarms",
+    "notifications"
   ],
   "chrome_url_overrides": {
     "newtab": "index.html"
@@ -33,5 +35,9 @@
     "32": "icons/domy-32.png",
     "48": "icons/domy-48.png",
     "128": "icons/domy-128.png"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
   }
 }

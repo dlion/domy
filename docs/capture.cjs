@@ -317,6 +317,60 @@ const crypto = require('node:crypto');
       await target.reload();
       await target.locator('#content .bookmark-title').first().waitFor();
       assert.deepEqual(await target.locator('#content .bookmark-title').allTextContents(),['First','Second']);
+      const future=await target.evaluate(async ()=>{
+        const {localDateParts}=await import('./reminders.js');
+        return Array.from({length:7},(_,i)=>{
+          const day=new Date();
+          day.setDate(day.getDate()+i+1);
+          return localDateParts(day).date;
+        });
+      });
+      const firstLink=target.locator('.entry').filter({has:target.getByRole('button',{name:'First',exact:true})});
+      const editor=target.locator('#editor');
+      await firstLink.locator('summary[aria-label="Tab actions"]').click();
+      await firstLink.getByRole('button',{name:'Set reminder…'}).click();
+      assert.equal(await editor.getByLabel('Time',{exact:true}).inputValue(),'');
+      await editor.getByLabel('Date',{exact:true}).fill(future[0]);
+      await editor.getByLabel('Time',{exact:true}).fill('08:30');
+      await editor.getByRole('button',{name:'Save',exact:true}).click();
+      await firstLink.getByRole('button',{name:'Edit reminder',exact:true}).waitFor();
+      await target.waitForFunction(async ()=>Boolean(await chrome.alarms.get('domy-reminders')));
+      await target.locator('.group-head summary[aria-label="Collection actions"]').click();
+      await target.locator('.group-head').getByRole('button',{name:'Set reminder…'}).click();
+      assert.equal(await editor.getByLabel('Time',{exact:true}).inputValue(),'08:30');
+      assert.equal(await editor.getByLabel('Date',{exact:true}).inputValue(),'');
+      await editor.getByLabel('Date',{exact:true}).fill(future[1]);
+      await editor.getByRole('button',{name:'Save',exact:true}).click();
+      await target.locator('#nav').getByRole('button',{name:'Reminders',exact:true}).click();
+      await target.getByText('0 due · 2 upcoming',{exact:true}).waitFor();
+      const scheduled=target.locator('.reminder-row').filter({has:target.getByText('First',{exact:true})});
+      const reminderId=await scheduled.getAttribute('data-reminder');
+      for(let index=1;index<=4;index++){
+        await scheduled.getByRole('button',{name:'Edit',exact:true}).click();
+        await editor.getByLabel('Date',{exact:true}).fill(future[index]);
+        await editor.getByRole('button',{name:'Save',exact:true}).click();
+        if(index===4)await editor.getByRole('button',{name:'Yes, keep reminder'}).click();
+        await scheduled.getByText(new RegExp('Postponed '+index+' time')).waitFor();
+      }
+      const deepLink=await context.newPage();
+      await deepLink.goto('chrome-extension://'+id+'/index.html?reminder='+encodeURIComponent(reminderId));
+      await deepLink.getByRole('heading',{name:'Manual order',exact:true}).waitFor();
+      assert.equal(await deepLink.locator(':focus').textContent(),'First');
+      await deepLink.close();
+      await target.bringToFront();
+      await scheduled.getByRole('button',{name:'Edit',exact:true}).click();
+      await editor.getByLabel('Date',{exact:true}).fill(future[5]);
+      await editor.getByRole('button',{name:'Save',exact:true}).click();
+      await editor.getByRole('button',{name:'No, remove reminder'}).click();
+      await scheduled.waitFor({state:'detached'});
+      await target.evaluate(async ()=>{
+        const {access}=await import('./db.js');
+        await access(s=>{s.reminders[0].dueAt=Date.now()-1});
+        await chrome.runtime.sendMessage({type:'sync-reminders'});
+      });
+      await target.getByText('1 due · 0 upcoming',{exact:true}).waitFor();
+      assert((await readState(target)).reminders[0].processedAt);
+
 
 
 

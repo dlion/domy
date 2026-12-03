@@ -367,3 +367,10 @@
 .items .entry[data-insert=bottom]::after {inset:auto 3px -1px;height:3px}
 .items .entry[data-insert=left]::after {inset:3px auto 3px -2px;width:3px}
 .items .entry[data-insert=right]::after {inset:3px -2px 3px auto;width:3px}
+
+.reminder-fields {align-items:start}
+.reminder-fields .field {flex:1;min-width:120px}
+.bookmark-controls .reminder-indicator {min-width:23px;min-height:28px;padding:2px;border:0}
+.reminder-indicator,.reminder-row>svg {color:var(--tint-ink,var(--accent))}
+.reminder-row>svg {flex:none;margin-inline:4px}
+.reminder-row .icon-action {margin-inline-start:2px}

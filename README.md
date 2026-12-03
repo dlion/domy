@@ -39,6 +39,12 @@ With Node.js 22.12 or newer, run `node --test tests/*.mjs` from the repository r
 
 Created by [Domenico Luciani](https://domenicoluciani.com). Released under the [MIT License](LICENSE).
 
+### Reminders
+
+Choose **Set reminder…** from a link or collection menu. DOMY remembers your last chosen time. **Reminders** lists upcoming and due items, lets you edit or remove them, and shows the number of postponements. From the fourth postponement onward, DOMY asks if you still want the reminder. Clicking a reminder shows the saved item inside DOMY.
+
+Reminders work locally. Brave can catch up on reminders when it restarts or wakes. Desktop notifications depend on your operating system settings. Items in Trash keep their reminder paused until restored.
+
 ### Bookmark files
 
 Open **Tools → Import bookmarks** to add Toby v3 JSON, browser bookmarks HTML, CSV or a JSON array of links. CSV needs a `url` column. CSV and generic JSON also accept `title`, `collection`, `note` and `tags`. HTML imports group links by folder path.

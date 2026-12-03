@@ -1,3 +1,4 @@
+import {localDateParts,parseReminderDate,reminderKey,reminderTargets,requiresSnoozeConfirmation,saveReminder} from './reminders.js';
 import {collectionColor,collectionColors as colors,colorHex,inheritsColor,isCustomColor as customColor} from './collection-colors.js';
 import {accentPalette} from './contrast.js';
 import {importBookmarks,bookmarkHtml} from './bookmark-files.js';
@@ -6,20 +7,29 @@ import {access,onUpdate} from './db.js';
 import {collection,makeCard,validate,matches,web,tabTags,byUrl,moveDestinations,moveCards,reorderCard,markCompleted,normalizeWorkspace,completionMonth,undoCompletion,updateLink} from './model.js';
 import {el,btn,select,input,notify,ask} from './ui.js';
 const $=s=>document.querySelector(s);
-const names={home:'Collections',starred:'Starred',completed:'Completed',dups:'Duplicates',trash:'Trash'};
+const names={home:'Collections',starred:'Starred',completed:'Completed',reminders:'Reminders',dups:'Duplicates',trash:'Trash'};
 let state,page='home',query='',color='',tag='',fileMode,tabs=[],chosen=new Set();
 let selecting=false, focusedCollection='', searchScope='tabs';
 let tree;
 let selectedMonth='';
 const completedByRef=new Map(), completedByUrl=new Map();
 const collectionCopies=new Map();
+let activeReminders=new Map();
+const reminderDate=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
+const getReminder=(kind,targetId)=>activeReminders.get(reminderKey(kind,targetId));
 const locate=(s,id)=>s.collections.find(c=>c.id===id);
 const owner=(s,id)=>s.collections.find(c=>c.cards.some(x=>x.id===id));
 const count=s=>s.collections.reduce((n,c)=>n+c.cards.length,0);
 const domain=url=>{try{return new URL(url).hostname||url}catch{return url}};
 const bar=(...nodes)=>{const b=el('div','','bar');b.append(...nodes);return b};
 const requireValue=(v,msg)=>{if(!v)throw Error(msg);return v};
-async function change(fn){state=await access(fn);render()}
+async function change(fn){
+  state=await access(fn);render();
+  syncReminderWorker();
+}
+function syncReminderWorker(){
+  chrome.runtime.sendMessage({type:'sync-reminders'}).catch(error=>console.warn('DOMY reminder service unavailable',error));
+}
 async function refresh(){state=await access();render()}
 function nav(p){selectedMonth='';filterFolds.clear();focusedCollection='';page=p;selecting=false;query='';tag='';color='';chosen.clear();render()}
 function pick(options,value,label,fn){
@@ -103,6 +113,7 @@ const iconPaths={
  dups:'M6 5h8v9H6z M3 11H2V2h9v1',
  trash:'M2 4h12 M6 4V2h4v2 M4 4l1 10h6l1-10 M7 6v5 M9 6v5',
  starred:'M8 1.5l2 4.1 4.5.7-3.2 3.2.7 4.5-4-2.1-4 2.1.7-4.5-3.2-3.2 4.5-.7z',
+ reminders:'M11.5 6a3.5 3.5 0 0 0-7 0v3c0 .9-.6 1.6-1.6 2.5h10.2c-1-.9-1.6-1.6-1.6-2.5z M6.5 13.4a1.6 1.6 0 0 0 3 0 M8 1.4v1.1',
  completed:'M8 1.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 1 1 0-13z M4.7 8.2l2.2 2.2 4.4-4.6'
 };
 function glyph(name,filled=false){
@@ -117,6 +128,71 @@ function iconAction(label,name,fn){
  const button=btn('',fn,'icon-action');
  button.title=label;button.setAttribute('aria-label',label);button.append(glyph(name));return button;
 }
+function reminderButton(kind,targetId){
+  const reminder=getReminder(kind,targetId);
+  if(!reminder)return null;
+  const control=iconAction('Edit reminder','reminders',()=>editReminder(kind,targetId));
+  control.classList.add('reminder-indicator');
+  control.title='Reminder · '+reminderDate.format(reminder.dueAt);
+  return control;
+}
+
+async function editReminder(kind,targetId){
+  const target=reminderTargets(state.collections).get(reminderKey(kind,targetId));
+  if(!target)return notify('This item is no longer available.');
+  const current=getReminder(kind,targetId);
+  const parts=current?localDateParts(new Date(current.dueAt)):null;
+  const day=el('input'),time=el('input');
+  day.type='date';time.type='time';day.required=time.required=true;
+  day.min=localDateParts(new Date()).date;
+  day.value=parts?.date||'';
+  time.value=parts?.time||state.lastReminderTime;
+  const dateFields=bar(labeled('Date',day),labeled('Time',time));
+  dateFields.classList.add('reminder-fields');
+  const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const summary=el('p',target.card?tree.path(target.group)+' · '+target.title:tree.path(target.group),'meta');
+  if(!await ask(current?'Edit reminder':'Choose date and time',summary,dateFields,el('p',zone,'meta')))return;
+  const dueAt=parseReminderDate(day.value,time.value);
+  const checkCurrent=s=>{
+    const actual=s.reminders.find(r=>r.kind===kind&&r.targetId===targetId);
+    if(actual?.id!==current?.id||actual?.dueAt!==current?.dueAt||actual?.snoozes!==current?.snoozes)
+      throw Error('This reminder changed. Reopen it to try again.');
+  };
+  let confirmed=false;
+  if(requiresSnoozeConfirmation(current,dueAt)){
+    let remove=false;
+    const no=btn('No, remove reminder',()=>{
+      remove=true;
+      $('#editor').close('remove');
+    },'danger-link');
+    confirmed=await ask('Keep this reminder?',el('p','You have postponed this reminder '+current.snoozes+' times. Keep it for '+reminderDate.format(dueAt)+'?'),no);
+    if(remove){
+      await change(s=>{checkCurrent(s);s.reminders=s.reminders.filter(r=>r.id!==current.id)});
+      notify('Reminder removed.');
+      return;
+    }
+    if(!confirmed)return;
+  }
+  await change(s=>{checkCurrent(s);saveReminder(s,kind,targetId,dueAt,time.value,{confirmed})});
+  notify('Reminder set for '+reminderDate.format(dueAt)+'.');
+}
+
+async function openReminder(id){
+  const reminder=state.reminders.find(r=>r.id===id);
+  const target=reminder&&reminderTargets(state.collections).get(reminderKey(reminder.kind,reminder.targetId));
+  if(!target){nav('reminders');return notify('This reminder is unavailable.')}
+  if(target.card){
+    const position=target.group.cards.indexOf(target.card)+1;
+    shown.set(target.group.id,Math.max(shown.get(target.group.id)||24,position));
+  }
+  await jump(target.group.id);
+  if(target.card){
+    const row=document.getElementById('bookmark-'+target.card.id);
+    row?.querySelector('.bookmark-title')?.focus({preventScroll:true});
+    row?.scrollIntoView({block:'center'});
+  }
+}
+
 function actions(entries,label='Collection actions'){const d=el('details');const sm=el('summary','•••');sm.setAttribute('aria-label',label);const box=el('div','','actions');
   for(const [name,fn] of entries)box.append(btn(name,()=>{d.open=false;return fn()}));d.append(sm,box);return d}
 const colorKey=c=>collectionColor(c,tree);
@@ -341,6 +417,7 @@ function bookmarkTags(tags, limit, passive){
 }
 function row(x,c,canReorder){
   const r=el('div','','entry');
+  r.id='bookmark-'+x.id;
   if(selecting){
     r.classList.add('selectable-entry');
     const marker=el('span','','selection-marker');
@@ -393,8 +470,10 @@ function row(x,c,canReorder){
       quick.classList.add('completion-mark');
       quick.title='Completed '+new Date(completion.at).toLocaleDateString()+' · View in Completed';
     }
-    const menu=actions([['Edit link',()=>editLink(x)],['Edit tags',()=>editTags(x)],['Move to…',()=>move(new Set([x.id]))],['Move to Trash',()=>discard(new Set([x.id]))]],'Tab actions');
+    const menu=actions([[getReminder('card',x.id)?'Edit reminder…':'Set reminder…',()=>editReminder('card',x.id)],['Edit link',()=>editLink(x)],['Edit tags',()=>editTags(x)],['Move to…',()=>move(new Set([x.id]))],['Move to Trash',()=>discard(new Set([x.id]))]],'Tab actions');
     menu.className='bookmark-menu';
+    const bell=reminderButton('card',x.id);
+    if(bell)controls.append(bell);
     controls.append(quick,menu);
   }
   if(controls.children.length)r.append(controls);
@@ -457,7 +536,9 @@ function groupView(c){
  const star=btn(c.star?'★':'☆',()=>change(s=>{const g=locate(s,c.id);if(g)g.star=!g.star}),'collection-icon');
  star.title=c.star?'Remove from Starred':'Add to Starred';
  star.setAttribute('aria-label',star.title);star.setAttribute('aria-pressed',String(c.star));
- const tools=bar(star,...(c.parentId?[]:[iconAction('New subcollection','subcollection',()=>edit(null,c.id))]),actions([
+ const bell=reminderButton('group',c.id);
+ const tools=bar(star,...(bell?[bell]:[]),...(c.parentId?[]:[iconAction('New subcollection','subcollection',()=>edit(null,c.id))]),actions([
+  [getReminder('group',c.id)?'Edit reminder…':'Set reminder…',()=>editReminder('group',c.id)],
   ['Add a link…',()=>addTo(c)],
   ['Edit collection',()=>edit(c)],
   ...(c.cards.some(x=>web(x.url))?[['Open all tabs in this collection',()=>openCards(c.cards)]]:[]),
@@ -552,6 +633,7 @@ function render(){
  for(const group of state.collections){
    for(const url of new Set(group.cards.map(card=>card.url)))collectionCopies.set(url,(collectionCopies.get(url)||0)+1);
  }
+ activeReminders=new Map(state.reminders.map(r=>[reminderKey(r.kind,r.targetId),r]));
  tree=hierarchy(sortedCollections());
  if(focusedCollection&&!locate(state,focusedCollection))focusedCollection='';
  completedByRef.clear();completedByUrl.clear();
@@ -569,15 +651,44 @@ function render(){
  const out=$('#content');out.replaceChildren();$('#tools').replaceChildren();
  if(page==='home'||page==='starred'){if(page==='starred')$('#counts').textContent=state.collections.filter(c=>c.star).length+' starred collections';return home()}
  if(page==='completed')renderCompleted(out);
+ if(page==='reminders')renderReminders(out);
  if(page==='dups')renderDuplicates(out);
  if(page==='trash')renderTrash(out);
- if(!out.children.length)out.append(el('p',{completed:'Mark a saved link as done to see it here.',dups:'No duplicate URLs in your collections.',trash:'Trash is empty.'}[page],'empty'));
+ if(!out.children.length)out.append(el('p',{completed:'Mark a saved link as done to see it here.',reminders:'Set a reminder from a collection or link menu.',dups:'No duplicate URLs in your collections.',trash:'Trash is empty.'}[page],'empty'));
 }
 function itemLine(title,detail,icon,...buttons){
  const line=el('div','','item-line'),label=el('div','','item-label');
  label.append(el('strong',title),el('span',detail,'meta'));
  line.append(icon,label,...buttons);return line;
 }
+function renderReminders(out){
+  const targets=reminderTargets(state.collections);
+  const now=Date.now();
+  const due=[],upcoming=[];
+  for(const reminder of state.reminders.slice().sort((a,b)=>a.dueAt-b.dueAt)){
+    const target=targets.get(reminderKey(reminder.kind,reminder.targetId));
+    if(target)(reminder.dueAt<=now?due:upcoming).push({reminder,target});
+  }
+  $('#counts').textContent=due.length+' due · '+upcoming.length+' upcoming';
+  for(const [title,entries] of [['Due',due],['Upcoming',upcoming]]){
+    if(!entries.length)continue;
+    out.append(el('h2',title,'section-heading'));
+    for(const {reminder,target} of entries){
+      const path=target.card?tree.path(target.group)+' · ':'';
+      const count=reminder.snoozes;
+      const line=itemLine(target.card?target.title:tree.path(target.group),
+        path+reminderDate.format(reminder.dueAt)+' · Postponed '+count+(count===1?' time':' times'),
+        glyph('reminders'),btn('Show',()=>openReminder(reminder.id),'quiet'),
+        btn('Edit',()=>editReminder(reminder.kind,reminder.targetId),'quiet'),
+        iconAction('Remove reminder','trash',()=>change(s=>{s.reminders=s.reminders.filter(r=>r.id!==reminder.id)})));
+      line.classList.add('reminder-row');
+      line.dataset.reminder=reminder.id;
+      applyTint(line,tint(target.group));
+      out.append(line);
+    }
+  }
+}
+
 function completionOrigins(){
  const groups=[...state.collections], origins=new Map();
  for(const entry of state.trash){
@@ -728,7 +839,7 @@ function chooseFile(mode){fileMode=mode;const f=$('#file');f.value='';f.multiple
 $('#file').onchange=async e=>{try{
  const files=[...e.target.files];if(!files.length)return;
  if(fileMode==='restore'){const data=JSON.parse(await files[0].text());if(!['schedario','domy'].includes(data.format)||![1,2].includes(data.version))throw Error('Unrecognized backup format.');const restored=normalizeWorkspace(validate(data.state));
- if(await ask('Replace your current workspace?',el('p','This backup contains '+restored.collections.length+' collections and '+count(restored)+' tabs.')))await change(s=>{for(const key of ['collections','next','completed','trash','imports','layoutVersion','view','sort','recent','tagSuggestions'])s[key]=restored[key];sideFolds.clear();chosen.clear();shown.clear();filterFolds.clear();selecting=false;focusedCollection='';page='home';query=tag=color=''});return}
+ if(await ask('Replace your current workspace?',el('p','This backup contains '+restored.collections.length+' collections and '+count(restored)+' tabs.')))await change(s=>{for(const key of ['collections','next','completed','reminders','lastReminderTime','trash','imports','layoutVersion','view','sort','recent','tagSuggestions'])s[key]=restored[key];sideFolds.clear();chosen.clear();shown.clear();filterFolds.clear();selecting=false;focusedCollection='';page='home';query=tag=color=''});return}
  const imports=[];for(const f of files){const bytes=await f.arrayBuffer();const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
  if(!state.imports.includes(hash)&&!imports.some(x=>x.hash===hash))imports.push({hash,groups:importBookmarks(new TextDecoder().decode(bytes),f.name)})}
  if(!imports.length)return notify('These files have already been imported.');
@@ -796,4 +907,12 @@ document.addEventListener('keydown',e=>{if((e.key==='/'||((e.metaKey||e.ctrlKey)
 document.addEventListener('click',e=>{for(const d of document.querySelectorAll('details[open]'))if(!d.contains(e.target))d.open=false});
 document.addEventListener('drop',endDrag);
 
-onUpdate(refresh);await refresh();await updateTabs();
+onUpdate(refresh);
+await refresh();
+const reminderLink=new URL(location.href);
+if(reminderLink.searchParams.has('reminder')){
+  await openReminder(reminderLink.searchParams.get('reminder'));
+  history.replaceState(null,'',location.pathname);
+}
+syncReminderWorker();
+await updateTabs();
