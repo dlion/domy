@@ -1,7 +1,7 @@
 /* Shared hit area with independently focusable tag filters and item actions. */
 .items {
   --wash: color-mix(in srgb, var(--tint) 10%, var(--paper));
-  --link-ink: color-mix(in srgb, var(--tint) 55%, var(--ink));
+  --link-ink: var(--tint-ink,var(--ink));
   --edge: color-mix(in srgb, var(--tint) 42%, var(--line));
   container-type: inline-size;
 }
@@ -19,7 +19,7 @@
 .items .entry:focus-within { background: var(--wash); }
 .items .entry:hover .bookmark-title,
 .items .entry:focus-within .bookmark-title { color: var(--link-ink); }
-.items .entry.selected { background: var(--wash); box-shadow: inset 0 0 0 2px var(--tint); }
+.items .entry.selected { background: var(--wash); box-shadow: inset 0 0 0 2px var(--tint-ink,var(--accent)); }
 .bookmark-title {
   grid-area: title;
   min-width: 0;
@@ -106,7 +106,7 @@
 .card .bookmark-title { font-size: 18px; font-family: inherit; font-weight: 600; line-height: 1.22; letter-spacing: -.35px; margin-top: 13px; -webkit-line-clamp: 3; }
 .bookmark-note { grid-area: note; color: var(--muted); font-size: 12px; line-height: 1.5; margin-top: 7px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .card .bookmark-tag { max-width: 9ch; }
-.items .entry.selected { box-shadow: inset 0 0 0 2px var(--tint); }
+.items .entry.selected { box-shadow: inset 0 0 0 2px var(--tint-ink,var(--accent)); }
 @container (max-width: 480px) {
   .list .entry { grid-template-areas:"title title menu" "site tags menu"; grid-template-columns:minmax(0,1fr) auto auto; row-gap:3px; }
   .compact .entry { grid-template-columns: 18px minmax(0,1fr) auto auto; }
@@ -136,12 +136,12 @@
 .collection+.collection {border-top:1px solid var(--line);padding-top:18px}
 .collection .groupname::before,.collection .groupname[aria-expanded=false]::before {
   content:'';display:inline-block;width:7px;height:7px;margin:0 12px 3px 4px;background:transparent;
-  border:solid var(--tint);border-width:0 2px 2px 0;border-radius:0;transform:rotate(45deg)
+  border:solid var(--tint-ink,var(--accent));border-width:0 2px 2px 0;border-radius:0;transform:rotate(45deg)
 }
 .collection .groupname[aria-expanded=false]::before {transform:rotate(-45deg);margin-bottom:2px}
 .collection .dropzone {background:var(--surface);border:1px dashed var(--line);color:var(--ink)}
 .collection .dropzone .text-btn,.collection .bookmark-tag,.tag-options .chip {
-  color:color-mix(in srgb,var(--tint) 55%,var(--ink))
+  color:var(--tint-ink,var(--ink))
 }
 .tag-options .chip {background:color-mix(in srgb,var(--tint) 10%,var(--surface))}
 .collection.over .dropzone {border-color:var(--tint);background:color-mix(in srgb,var(--tint) 8%,var(--surface))}
@@ -200,26 +200,27 @@
 .bookmark-tags{flex-wrap:wrap}
 .list .bookmark-tags,.compact .bookmark-tags{max-width:min(23vw,245px)}
 .bookmark-title{min-width:0;overflow-wrap:anywhere}
-#editor :is(input,select,button):focus-visible{outline-color:var(--dialog-tint,var(--accent))}
-#editor .swatch[aria-pressed=true]{outline:2px solid var(--dialog-tint,var(--accent));outline-offset:2px;box-shadow:none}
+#editor :is(input,select,button):focus-visible{outline-color:var(--dialog-tint-ink,var(--accent))}
+#editor .swatch[aria-pressed=true]{outline:2px solid var(--dialog-tint-ink,var(--accent));outline-offset:2px;box-shadow:none}
 #editor .inherit-swatch{background:linear-gradient(135deg,transparent 45%,var(--muted) 46% 54%,transparent 55%),var(--paper)}
-#editor:has(.tag-options) .field{color:var(--dialog-tint,var(--ink))}
+#editor:has(.tag-options) .field{color:var(--dialog-tint-ink,var(--ink))}
 .queue-action svg,.collection-icon svg,#nav svg{vertical-align:middle}
 #nav svg{margin-inline-end:5px}
 .bookmark-site .completion-mark{position:relative;z-index:2;pointer-events:auto}
 #shortcuts .shortcut:hover,#shortcuts .shortcut:focus-visible{background:color-mix(in srgb,var(--tint) 18%,var(--paper))}
-#shortcuts .shortcut[aria-pressed=true]{background:color-mix(in srgb,var(--tint) 23%,var(--paper));box-shadow:inset 3px 0 var(--tint);font-weight:650}
+#shortcuts .shortcut[aria-pressed=true]{background:color-mix(in srgb,var(--tint) 23%,var(--paper));box-shadow:inset 3px 0 var(--tint-ink,var(--accent));font-weight:650}
 #finder :focus-visible,#find:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #finder #dismiss{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:50%;background:var(--hover);font:20px/1 system-ui}
-#editor :is(select,input){accent-color:var(--dialog-tint,var(--accent))}
-#editor :is(select,input):focus{outline:2px solid var(--dialog-tint,var(--accent));outline-offset:2px}
-#editor .primary{background:var(--dialog-tint,var(--ink));color:var(--paper)}
+#editor :is(select,input){accent-color:var(--dialog-tint-ink,var(--accent))}
+#editor :is(select,input):focus{outline:2px solid var(--dialog-tint-ink,var(--accent));outline-offset:2px}
+#editor .primary{background:var(--dialog-tint,var(--ink));color:var(--dialog-on-tint,var(--paper));border:1px solid var(--dialog-tint-ink,var(--ink))}
+#editor .primary:hover{filter:none;box-shadow:0 0 0 2px var(--dialog-tint-ink,var(--accent))}
 .trashed-url{display:block;color:var(--muted);overflow-wrap:anywhere;font-size:12px}
 .icon-action{display:inline-grid;place-items:center;min-width:28px;min-height:28px;background:transparent;color:inherit}
 .items.grid,.items.card{align-items:stretch;grid-auto-rows:1fr}
 .items.grid .entry,.items.card .entry{align-content:start;height:100%}
-#editor:has(.destination-picker) .primary{background:var(--ink);color:var(--paper);border:2px solid var(--dialog-tint,var(--accent))}
-#editor:has(.destination-picker) .destination-picker{border-inline-start:3px solid var(--dialog-tint,var(--accent))}
+#editor:has(.destination-picker) .primary{background:var(--ink);color:var(--paper);border:2px solid var(--dialog-tint-ink,var(--accent))}
+#editor:has(.destination-picker) .destination-picker{border-inline-start:3px solid var(--dialog-tint-ink,var(--accent))}
 
 #heading>svg {
   width:.64em;
@@ -293,17 +294,37 @@
 .toolbar .toolbar-option[aria-pressed=true] {background:var(--soft);color:var(--ink)}
 .toolbar .toolbar-option:hover {background:var(--hover)}
 .filter-label {font-size:12px;margin-bottom:6px;color:var(--muted)}
-.filter-panel .bar {gap:5px;margin-bottom:9px}
-.filter-panel .swatch {width:23px;height:23px;padding:0}
-.all-colors[aria-pressed=true] {background:var(--soft)}
-.custom-swatch {
-  width:26px;height:26px;padding:0;border:2px solid var(--surface);
-  border-radius:50%;cursor:pointer;
+#editor .collection-swatches {display:flex;align-items:center;gap:8px}
+#editor .collection-swatches :is(.swatch,.custom-swatch) {
+  box-sizing:border-box;
+  flex:0 0 26px;width:26px;height:26px;padding:0;
+  border:2px solid var(--surface);border-radius:50%;
+  box-shadow:0 0 0 1px var(--muted);
+}
+#editor .collection-swatches .custom-swatch {
+  cursor:pointer;
   background:conic-gradient(#ed6470,#f6bc61,#74c28f,#62a5e5,#b181db,#ed6470);
 }
-.custom-swatch.has-custom-color {background:var(--swatch);outline:2px solid var(--swatch)}
+#editor .collection-swatches .custom-swatch.has-custom-color {background:var(--swatch);outline:2px solid var(--dialog-tint-ink)}
 .custom-swatch::-webkit-color-swatch-wrapper {padding:0}
 .custom-swatch::-webkit-color-swatch {border:0;background:transparent!important}
+.color-filter {margin-bottom:10px}
+.color-filter>summary,.toolbar .color-option {display:flex;align-items:center;gap:8px;width:100%;text-align:left}
+.color-filter>summary {background:var(--hover);padding:6px 8px}
+.color-filter>summary::after {margin-inline-start:auto}
+.color-options {display:grid;gap:2px;max-height:168px;overflow:auto;padding:3px 1px}
+.toolbar .color-option {background:var(--surface);padding:5px 7px;border:0}
+.toolbar .color-option:is(:hover,[aria-pressed=true]) {background:var(--soft)}
+.filter-swatch {
+  width:14px;height:14px;flex:none;border-radius:50%;
+  background:var(--swatch);border:1px solid var(--muted);
+}
+.filter-count {
+  display:inline-grid;place-items:center;min-width:17px;height:17px;
+  margin-inline-start:5px;border-radius:9px;
+  background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:700;
+}
+#shortcuts .shortcut:not(.tag-shortcut)::before,.dupe-block .dot {box-shadow:inset 0 0 0 1px var(--tint-ink,var(--muted))}
 .sidebar-tools>div {padding:4px 0 0 6px}
 .sidebar-tools>div button {font-size:12px}
 .open-copies {padding:2px 5px;border:1px solid var(--line);border-radius:5px;color:var(--ink);background:var(--soft);font-weight:650}

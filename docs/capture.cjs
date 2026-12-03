@@ -116,6 +116,37 @@ const crypto = require('node:crypto');
       await page.getByLabel('Choose custom color').fill('#3355aa');
       await page.locator('#editor').getByRole('button',{name:'Save',exact:true}).click();
       await page.waitForFunction(()=>document.querySelector('.child-collection').style.getPropertyValue('--tint')==='#3355aa');
+      const assertContrast=async(locator,background)=>{
+        const ratio=await locator.evaluate(async (node,background)=>{
+          const {contrast}=await import('./contrast.js');
+          const rgb=value=>value.match(/[0-9.]+/g).slice(0,3).map(Number);
+          return contrast(rgb(getComputedStyle(node).color),
+            rgb(background ? getComputedStyle(document.querySelector(background)).backgroundColor : getComputedStyle(node).backgroundColor));
+        },background);
+        assert(ratio>=4.5,'Expected readable text, got ratio '+ratio);
+      };
+      await root.locator('summary[aria-label="Collection actions"]').click();
+      await root.getByRole('button',{name:'Edit collection',exact:true}).click();
+      const picker=page.getByLabel('Choose custom color');
+      const swatch=page.getByRole('button',{name:'Red',exact:true});
+      const [pickerBox,swatchBox]=await Promise.all([picker.boundingBox(),swatch.boundingBox()]);
+      assert.equal(pickerBox.width,swatchBox.width);
+      assert.equal(pickerBox.height,swatchBox.height);
+      const save=page.locator('#editor').getByRole('button',{name:'Save',exact:true});
+      for(const scheme of ['light','dark']){
+        await page.emulateMedia({colorScheme:scheme});
+        for(const color of ['#00ff00','#ffffff','#000000']){
+          await picker.fill(color);
+          await assertContrast(save);
+        }
+      }
+      await save.click();
+      await page.waitForFunction(()=>document.querySelector('.child-collection').style.getPropertyValue('--tint')==='#000000');
+      const entry=root.locator('.entry').first();
+      await entry.locator('summary[aria-label="Tab actions"]').click();
+      await entry.getByRole('button',{name:'Edit tags',exact:true}).click();
+      await assertContrast(page.locator('#editor .field'),'#editor');
+      await page.getByRole('button',{name:'Cancel',exact:true}).click();
       const imported=await page.evaluate(async () => {
         const {importBookmarks,bookmarkHtml}=await import('./bookmark-files.js');
         const {collection,makeCard}=await import('./model.js');
@@ -127,7 +158,9 @@ const crypto = require('node:crypto');
       });
       assert.deepEqual(imported,[['Folder <one> › Nested','https://example.test/?x=1&y=2','One & two']]);
       await page.locator('.filters:not(.toolbar-menu)>summary').click();
-      await page.getByRole('button',{name:'#3355aa',exact:true}).click();
+      await page.getByLabel('Filter by color',{exact:true}).click();
+      await page.getByRole('button',{name:'#000000',exact:true}).click();
+      await page.getByLabel('Filter, 1 active',{exact:true}).waitFor();
       await page.getByRole('button',{name:'Clear filters ×',exact:true}).click();
       const readState = p => p.evaluate(async () => (await import('./db.js')).access());
       const expected = await readState(page);

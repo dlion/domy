@@ -1,3 +1,4 @@
+import {accentPalette} from './contrast.js';
 import {importBookmarks,bookmarkHtml} from './bookmark-files.js';
 import {hierarchy,setParent,trashBranch,restoreBranch,moveSibling} from './hierarchy.js';
 import {access,onUpdate} from './db.js';
@@ -22,7 +23,7 @@ function pick(options,value,label,fn){
   const n=select(options,value);n.setAttribute('aria-label',label);n.title=label;n.onchange=()=>Promise.resolve(fn(n.value)).catch(e=>notify(e.message));return n;
 }
 async function destination(title,groups=state.collections,accent=null,description=null){
-  if(accent)$('#editor').style.setProperty('--dialog-tint',accent);
+  if(accent)applyTint($('#editor'),accent,'--dialog-tint');
   const allowed=new Set(groups.map(c=>c.id));
   groups=tree.ordered.filter(c=>allowed.has(c.id));
   const sel=select([...groups.map(c=>[c.id,tree.path(c)]),['new','＋ New collection']],groups.find(c=>c.id===state.recent)?.id||groups[0]?.id||'new');
@@ -122,12 +123,11 @@ const colorKey=c=>inheritsColor(c)?tree.byId.get(c.parentId)?.color||'':c.color;
 const customColor=value=>/^#[0-9a-f]{6}$/i.test(value);
 const colorHex=key=>customColor(key)?key:colors.find(([id])=>id===key)?.[2]||colors[0][2];
 const tint=c=>colorHex(colorKey(c));
-function colorDot(label,hex,pressed,action){
-  const button=btn('',action,'swatch');
-  button.title=label;button.setAttribute('aria-label',label);
-  button.setAttribute('aria-pressed',String(pressed));
-  button.style.setProperty('--swatch',hex);
-  return button;
+function applyTint(node,hex,property='--tint'){
+  const palette=accentPalette(hex);
+  node.style.setProperty(property,hex);
+  node.style.setProperty(property+'-ink','light-dark('+palette.light+', '+palette.dark+')');
+  if(property==='--dialog-tint')node.style.setProperty('--dialog-on-tint',palette.onFill);
 }
 function labeled(label,node){const wrap=el('label',label,'field');wrap.append(node);return wrap}
 async function edit(c=null,parentId=c?.parentId||''){
@@ -136,12 +136,12 @@ async function edit(c=null,parentId=c?.parentId||''){
   const name=input('Collection name',c?.name||'');name.required=true;
   let selected=c?.color||'';
   let inherit=c?inheritsColor(c):Boolean(parentId);
-  const swatches=bar();
+  const swatches=bar();swatches.classList.add('collection-swatches');
   const inheritButton=btn('',()=>{inherit=true;syncColors()},'swatch inherit-swatch');
   inheritButton.title='Use parent color';inheritButton.setAttribute('aria-label',inheritButton.title);
   function syncColors(){
     const effective=inherit&&parent.value?tint(tree.byId.get(parent.value)):colorHex(selected);
-    $('#editor').style.setProperty('--dialog-tint',effective||colors[0][2]);
+    applyTint($('#editor'),effective,'--dialog-tint');
     custom.value=customColor(selected)?selected:colorHex(selected);
     custom.classList.toggle('has-custom-color',customColor(selected));
     custom.style.setProperty('--swatch',custom.value);
@@ -220,9 +220,9 @@ function dropTarget(node,c){
   }catch(error){notify(error.message)}};
 }
 function tagEditor(existing=[],group){
-  if(group)$('#editor').style.setProperty('--dialog-tint',tint(group));
+  if(group)applyTint($('#editor'),tint(group),'--dialog-tint');
   const field=input('Tags, separated by commas',existing.join(', '));
-  const chips=bar();chips.classList.add('tag-options');if(group)chips.style.setProperty('--tint',tint(group));
+  const chips=bar();chips.classList.add('tag-options');if(group)applyTint(chips,tint(group));
   const read=()=>[...new Set(field.value.split(',').map(t=>t.trim()).filter(Boolean))];
   for(const t of new Set([...tabTags(state),...(state.tagSuggestions||[])]))
     chips.append(btn(t,()=>{field.value=[...new Set([...read(),t])].join(', ')},'chip'));
@@ -344,7 +344,7 @@ function drawShortcuts(){
    }
    const selected=page==='home'&&focusedCollection===c.id;
    const b=btn(c.name,()=>selected?nav('home'):jump(c.id),'shortcut');
-   b.setAttribute('aria-pressed',String(selected));b.title=tree.path(c);b.style.setProperty('--tint',tint(c));dropTarget(b,c);line.append(b);list.append(line);
+   b.setAttribute('aria-pressed',String(selected));b.title=tree.path(c);applyTint(b,tint(c));dropTarget(b,c);line.append(b);list.append(line);
  }
 }
 async function addTo(c){
@@ -361,7 +361,7 @@ async function addTo(c){
 }
 function groupView(c){
  const siblings=tree.children.get(c.parentId)||[], position=tree.positions.get(c.id);
- const a=el('article','','collection');a.id='group-'+c.id;a.style.setProperty('--tint',tint(c));dropTarget(a,c);
+ const a=el('article','','collection');a.id='group-'+c.id;applyTint(a,tint(c));dropTarget(a,c);
  const filtered=Boolean(query||tag);
  const expanded=filtered?!filterFolds.get(c.id):!c.collapsed;
  const title=btn(c.name,()=>{
@@ -413,17 +413,37 @@ function toolbarMenu(label,text,options,value,apply){
 function home(){
  const tools=$('#tools'),content=$('#content');
  if(focusedCollection)tools.append(btn('← All collections',()=>nav('home'),'quiet'));
- const filters=el('details','','filters'),summary=el('summary',tag||color?'Filter •':'Filter'),panel=el('div','','filter-panel');
+ const filters=el('details','','filters'),summary=el('summary','Filter'),panel=el('div','','filter-panel');
+ const activeCount=Number(Boolean(tag))+Number(Boolean(color));
+ if(activeCount){
+   summary.append(el('span',String(activeCount),'filter-count'));
+   summary.setAttribute('aria-label','Filter, '+activeCount+' active');
+ }
  const update=(type,value)=>{if(type==='color')color=value;else tag=value;chosen.clear();render()};
  const usedColors=new Set(state.collections.map(colorKey).filter(customColor));
- const dots=bar(btn('All',()=>update('color',''),'all-colors'));
- dots.firstChild.setAttribute('aria-label','All colors');
- dots.firstChild.setAttribute('aria-pressed',String(!color));
- for(const [key,label,hex] of [...colors,...[...usedColors].map(hex=>[hex,hex,hex])]){
-   const value=key||'indigo';
-   dots.append(colorDot(label,hex,color===value,()=>update('color',value)));
+ const choices=[['','All colors',null],...colors.map(([key,label,hex])=>[key||'indigo',label,hex]),
+   ...[...usedColors].map(hex=>[hex,hex,hex])];
+ const colorMenu=el('details','','color-filter');
+ const current=choices.find(([key])=>key===color)||choices[0];
+ function colorLabel(node,label,hex){
+   if(hex){
+     const dot=el('span','','filter-swatch');
+     dot.style.setProperty('--swatch',hex);dot.setAttribute('aria-hidden','true');
+     node.append(dot);
+   }
+   node.append(el('span',label));
  }
- panel.append(el('div','Color','filter-label'),dots,labeled('Tag',pick([['','All tags'],...tabTags(state).map(t=>[t,t])],tag,'Filter by tag',v=>update('tag',v))));
+ const colorSummary=el('summary');
+ colorSummary.setAttribute('aria-label','Filter by color');
+ colorLabel(colorSummary,current[1],current[2]);
+ const colorOptions=el('div','','color-options');
+ for(const [key,label,hex] of choices){
+   const item=btn('',()=>update('color',key),'color-option');
+   colorLabel(item,label,hex);item.setAttribute('aria-pressed',String(color===key));
+   colorOptions.append(item);
+ }
+ colorMenu.append(colorSummary,colorOptions);
+ panel.append(el('div','Color','filter-label'),colorMenu,labeled('Tag',pick([['','All tags'],...tabTags(state).map(t=>[t,t])],tag,'Filter by tag',v=>update('tag',v))));
  filters.append(summary,panel);
  const layouts=[['grid','Grid'],['card','Cards'],['list','List'],['compact','Compact']];
  const orders=[['manual','Custom order'],['modified','Last modified'],['alpha','Alphabetical'],['star','Starred first'],['created','Date created']];
@@ -513,7 +533,7 @@ function renderDuplicates(out){
    source.querySelector('.meta').replaceWith(addressLink(url));
    block.append(source);
    for(const {c,x} of copies){
-     const dot=el('i','','dot');dot.style.setProperty('--tint',tint(c));
+     const dot=el('i','','dot');applyTint(dot,tint(c));
      block.append(itemLine(tree.path(c),x.title,dot,trashCopyButton(c,x)));
    }
    out.append(block);
