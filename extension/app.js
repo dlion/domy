@@ -3,7 +3,7 @@ import {accentPalette} from './contrast.js';
 import {importBookmarks,bookmarkHtml} from './bookmark-files.js';
 import {hierarchy,setParent,trashBranch,restoreBranch,moveSibling} from './hierarchy.js';
 import {access,onUpdate} from './db.js';
-import {collection,makeCard,validate,matches,web,tabTags,byUrl,moveDestinations,moveCards,markCompleted,normalizeWorkspace,completionMonth,undoCompletion,updateLink} from './model.js';
+import {collection,makeCard,validate,matches,web,tabTags,byUrl,moveDestinations,moveCards,reorderCard,markCompleted,normalizeWorkspace,completionMonth,undoCompletion,updateLink} from './model.js';
 import {el,btn,select,input,notify,ask} from './ui.js';
 const $=s=>document.querySelector(s);
 const names={home:'Collections',starred:'Starred',completed:'Completed',dups:'Duplicates',trash:'Trash'};
@@ -12,6 +12,7 @@ let selecting=false, focusedCollection='', searchScope='tabs';
 let tree;
 let selectedMonth='';
 const completedByRef=new Map(), completedByUrl=new Map();
+const collectionCopies=new Map();
 const locate=(s,id)=>s.collections.find(c=>c.id===id);
 const owner=(s,id)=>s.collections.find(c=>c.cards.some(x=>x.id===id));
 const count=s=>s.collections.reduce((n,c)=>n+c.cards.length,0);
@@ -198,23 +199,98 @@ function favicon(url,saved=''){
   box.append(img);img.onload=()=>{box.replaceChildren(img)};img.src=sources.shift();
   return box;
 }
-function draggable(node,type,value){
-  node.draggable=true;node.ondragstart=e=>{if(type==='saved'&&node.closest){const entry=node.closest('.entry');if(entry)e.dataTransfer.setDragImage(entry,12,12)}e.dataTransfer.setData('application/x-schedario-'+type,String(value));e.dataTransfer.effectAllowed=type==='open'?'copy':'move';document.body.classList.add('dragging')};
-  node.ondragend=()=>{document.body.classList.remove('dragging');document.querySelectorAll('.over').forEach(n=>n.classList.remove('over'))};
-}
-function dropTarget(node,c){
-  const prefix='application/x-schedario-';
-  node.ondragover=e=>{if([...e.dataTransfer.types].some(t=>t===prefix+'open'||t===prefix+'saved')){e.preventDefault();node.classList.add('over')}};
-  node.ondragleave=e=>{if(!node.contains(e.relatedTarget))node.classList.remove('over')};
-  node.ondrop=async e=>{e.preventDefault();node.classList.remove('over');try{
-    const live=e.dataTransfer.getData(prefix+'open'),id=e.dataTransfer.getData(prefix+'saved');
-    if(live){const t=tabs.find(t=>t.id===Number(live));if(t)await saveTabs([t],false,c.id);return}
-    if(!id)return;
-    let result;
-    await change(s=>{const to=locate(s,c.id);if(to)result=moveCards(s,new Set([id]),to)});
-    if(result?.skipped)notify('Already saved in this collection.');
+const dragType='application/x-schedario-';
+let draggedBookmark, insertMarker;
 
-  }catch(error){notify(error.message)}};
+function clearInsertMarker(){
+  if(!insertMarker)return;
+  delete insertMarker.dataset.insert;
+  insertMarker=null;
+}
+
+function endDrag(){
+  draggedBookmark=null;
+  clearInsertMarker();
+  document.body.classList.remove('dragging');
+  document.querySelectorAll('.over').forEach(node=>node.classList.remove('over'));
+}
+
+function draggable(node,type,value,source){
+  node.draggable=true;
+  node.ondragstart=event=>{
+    if(source){
+      draggedBookmark={id:value,collectionId:source.group.id,url:source.card.url};
+      event.dataTransfer.setDragImage(node.closest('.entry'),12,12);
+    }
+    event.dataTransfer.setData(dragType+type,String(value));
+    event.dataTransfer.effectAllowed=type==='open'?'copy':'move';
+    document.body.classList.add('dragging');
+  };
+  node.ondragend=endDrag;
+}
+
+function dropTarget(node,c){
+  node.ondragover=event=>{
+    const types=event.dataTransfer.types;
+    const saved=types.includes(dragType+'saved');
+    if(saved&&draggedBookmark&&(draggedBookmark.collectionId===c.id||c.cards.some(card=>card.url===draggedBookmark.url)))return;
+    if(!types.includes(dragType+'open')&&!saved)return;
+    event.preventDefault();
+    clearInsertMarker();
+    node.classList.add('over');
+  };
+  node.ondragleave=event=>{if(!node.contains(event.relatedTarget))node.classList.remove('over')};
+  node.ondrop=async event=>{
+    event.preventDefault();
+    const live=event.dataTransfer.getData(dragType+'open'),id=event.dataTransfer.getData(dragType+'saved');
+    endDrag();
+    try{
+      if(live){
+        const tab=tabs.find(t=>t.id===Number(live));
+        if(tab)await saveTabs([tab],false,c.id);
+      }else if(id){
+        let result;
+        await change(s=>{const target=locate(s,c.id);if(target)result=moveCards(s,new Set([id]),target)});
+        if(result?.skipped)notify('Already saved in this collection.');
+      }
+    }catch(error){notify(error.message)}
+  };
+}
+
+function reorderTarget(row,card,group){
+  function position(event){
+    const bounds=row.getBoundingClientRect();
+    const columns=getComputedStyle(row.parentElement).gridTemplateColumns.split(' ');
+    const horizontal=(state.view==='card'||state.view==='grid')&&columns.length>1;
+    if(horizontal)return event.clientX<bounds.left+bounds.width/2?'left':'right';
+    return event.clientY<bounds.top+bounds.height/2?'top':'bottom';
+  }
+  row.ondragover=event=>{
+    if(draggedBookmark?.collectionId!==group.id||draggedBookmark.id===card.id)return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect='move';
+    if(insertMarker!==row)clearInsertMarker();
+    insertMarker=row;
+    row.dataset.insert=position(event);
+  };
+  row.ondragleave=event=>{
+    if(insertMarker===row&&!row.contains(event.relatedTarget))clearInsertMarker();
+  };
+  row.ondrop=async event=>{
+    if(draggedBookmark?.collectionId!==group.id||draggedBookmark.id===card.id)return;
+    event.preventDefault();
+    event.stopPropagation();
+    const {id}=draggedBookmark;
+    const side=position(event);
+    endDrag();
+    try{
+      await change(s=>{
+        const target=locate(s,group.id);
+        if(target)reorderCard(target,id,card.id,side==='right'||side==='bottom');
+      });
+    }catch(error){notify(error.message)}
+  };
 }
 function tagEditor(existing=[],group){
   if(group)applyTint($('#editor'),tint(group),'--dialog-tint');
@@ -263,20 +339,24 @@ function bookmarkTags(tags, limit, passive){
   }
   return group;
 }
-function row(x,c){
+function row(x,c,canReorder){
   const r=el('div','','entry');
-  const grip=el('span','⠿','move-grip');
-  grip.title='Drag to another collection';
-  grip.setAttribute('aria-label','Drag to another collection');
   if(selecting){
     r.classList.add('selectable-entry');
-    grip.textContent='';
-    grip.className='selection-marker';
-    grip.removeAttribute('title');
-    grip.removeAttribute('aria-label');
-    grip.setAttribute('aria-hidden','true');
-  }else draggable(grip,'saved',x.id);
-  r.append(grip);
+    const marker=el('span','','selection-marker');
+    marker.setAttribute('aria-hidden','true');
+    r.append(marker);
+  }else{
+    const canMove=state.collections.length>(collectionCopies.get(x.url)||0);
+    if(canReorder||canMove){
+      const grip=el('span','⠿','move-grip');
+      grip.title=canReorder?(canMove?'Drag to reorder or move to another collection':'Drag to reorder'):'Drag to another collection';
+      grip.setAttribute('aria-label',grip.title);
+      draggable(grip,'saved',x.id,{group:c,card:x});
+      r.append(grip);
+    }
+    if(canReorder)reorderTarget(r,x,c);
+  }
   const link=btn(x.title,()=>{if(!selecting)return openCards([x])},'bookmark-title');
   link.title=x.title+'\n'+x.url;
   const site=el('span','','bookmark-site');
@@ -393,7 +473,8 @@ function groupView(c){
  }
  const list=el('div','','items '+state.view),limit=shown.get(c.id)||24;
  const visible=visibleCards(c);
- visible.slice(0,limit).forEach(x=>list.append(row(x,c)));a.append(list);
+ const shownCards=visible.slice(0,limit);
+ shownCards.forEach(x=>list.append(row(x,c,shownCards.length>1)));a.append(list);
  if(visible.length>limit)a.append(btn('Show more · '+(visible.length-limit)+' remaining',()=>{shown.set(c.id,limit+48);render()},'more'));
  return a;
 }
@@ -467,6 +548,10 @@ function home(){
 }
 
 function render(){
+ collectionCopies.clear();
+ for(const group of state.collections){
+   for(const url of new Set(group.cards.map(card=>card.url)))collectionCopies.set(url,(collectionCopies.get(url)||0)+1);
+ }
  tree=hierarchy(sortedCollections());
  if(focusedCollection&&!locate(state,focusedCollection))focusedCollection='';
  completedByRef.clear();completedByUrl.clear();
@@ -709,6 +794,6 @@ finder.addEventListener('click',event=>{
 $('#find').onclick=find;$('#create').onclick=()=>newGroup().catch(e=>notify(e.message));
 document.addEventListener('keydown',e=>{if((e.key==='/'||((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'))&&!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName)&&!document.querySelector('dialog[open]')){e.preventDefault();find()}});
 document.addEventListener('click',e=>{for(const d of document.querySelectorAll('details[open]'))if(!d.contains(e.target))d.open=false});
-document.addEventListener('drop',()=>document.body.classList.remove('dragging'));
+document.addEventListener('drop',endDrag);
 
 onUpdate(refresh);await refresh();await updateTabs();

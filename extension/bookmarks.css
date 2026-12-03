@@ -354,3 +354,16 @@
 }
 .completed-tags {display:flex;flex-wrap:wrap;gap:4px 8px}
 .completed-tag {font-size:12px;color:var(--tint-ink,var(--accent));overflow-wrap:anywhere}
+
+.items .entry[data-insert]::after {
+  content:'';
+  position:absolute;
+  pointer-events:none;
+  z-index:5;
+  border-radius:3px;
+  background:var(--link-ink);
+}
+.items .entry[data-insert=top]::after {inset:-1px 3px auto;height:3px}
+.items .entry[data-insert=bottom]::after {inset:auto 3px -1px;height:3px}
+.items .entry[data-insert=left]::after {inset:3px auto 3px -2px;width:3px}
+.items .entry[data-insert=right]::after {inset:3px -2px 3px auto;width:3px}

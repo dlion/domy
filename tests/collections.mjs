@@ -95,3 +95,16 @@ it('Completed keeps a snapshot of tags and inherited color at the original path'
   assert.equal(event.source,'Learning › December');
   assert.deepEqual(event.tags,['reading']);
 });
+
+it('reorders around a bookmark while keeping intervening links in order',async()=>{
+  const {reorderCard}=await import('../extension/model.js');
+  const group=collection('Reading');
+  const cards=['a','b','c','d'].map(name=>makeCard('https://example.org/'+name,name));
+  group.cards=[...cards];
+  assert.equal(reorderCard(group,cards[0].id,cards[2].id,true),true);
+  assert.deepEqual(group.cards,[cards[1],cards[2],cards[0],cards[3]]);
+  assert.equal(reorderCard(group,cards[3].id,cards[1].id,false),true);
+  assert.deepEqual(group.cards,[cards[3],cards[1],cards[2],cards[0]]);
+  assert.equal(reorderCard(group,cards[2].id,cards[0].id,false),false);
+  assert.equal(reorderCard(group,cards[2].id,'missing',true),false);
+});

@@ -270,6 +270,44 @@ const crypto = require('node:crypto');
       await target.bringToFront();
       await target.locator('#open .open-copies').filter({hasText:'×2'}).waitFor();
       assert.equal(await target.locator('#open .live').count(),1);
+      await target.evaluate(async ()=>{
+        const {access}=await import('./db.js');
+        const {collection,makeCard}=await import('./model.js');
+        await access(s=>{
+          const single=collection('Manual order');
+          single.star=true;
+          single.cards=[makeCard('https://example.test/first','First')];
+          s.collections=[single];
+          s.view='list';
+        });
+      });
+      await target.reload();
+      await target.locator('#nav').getByRole('button',{name:'Starred',exact:true}).click();
+      const entries=target.locator('#content .entry');
+      await entries.first().waitFor();
+      assert.equal(await target.locator('#content .move-grip').count(),0);
+      await target.evaluate(async ()=>{
+        const {access}=await import('./db.js');
+        const {makeCard}=await import('./model.js');
+        await access(s=>s.collections[0].cards.push(makeCard('https://example.test/second','Second')));
+      });
+      const first=entries.filter({has:target.getByRole('button',{name:'First',exact:true})});
+      const second=entries.filter({has:target.getByRole('button',{name:'Second',exact:true})});
+      const box=await second.boundingBox();
+      await first.locator('.move-grip').dragTo(second,{targetPosition:{x:45,y:box.height-6}});
+      await target.waitForFunction(()=>document.querySelector('#content .bookmark-title')?.textContent==='Second');
+      assert.deepEqual((await readState(target)).collections[0].cards.map(card=>card.title),['Second','First']);
+      const layout=target.getByLabel('Layout',{exact:true});
+      await layout.click();
+      await target.locator('.toolbar-menu[open]').getByRole('button',{name:'Grid',exact:true}).click();
+      await target.locator('.items.grid').waitFor();
+      const gridTarget=await second.boundingBox();
+      await first.locator('.move-grip').dragTo(second,{targetPosition:{x:10,y:gridTarget.height/2}});
+      await target.waitForFunction(()=>document.querySelector('#content .bookmark-title')?.textContent==='First');
+      await target.reload();
+      await target.locator('#content .bookmark-title').first().waitFor();
+      assert.deepEqual(await target.locator('#content .bookmark-title').allTextContents(),['First','Second']);
+
 
 
 

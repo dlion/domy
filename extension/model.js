@@ -132,6 +132,18 @@ export function moveCards(s, ids, to) {
   return {moved,skipped};
 }
 
+export function reorderCard(group, sourceId, anchorId, after) {
+  const from = group.cards.findIndex(card => card.id === sourceId);
+  const anchor = group.cards.findIndex(card => card.id === anchorId);
+  if (from < 0 || anchor < 0 || from === anchor) return false;
+  const to = anchor + Number(after) - Number(from < anchor);
+  if (from === to) return false;
+  const [card] = group.cards.splice(from,1);
+  group.cards.splice(to,0,card);
+  group.modified = Date.now();
+  return true;
+}
+
 export function markCompleted(s,ids,at=Date.now()){
   const paths=hierarchy(s.collections);
   const completedRefs=new Set(s.completed.map(event=>event.ref));
