@@ -1,3 +1,4 @@
+import {collectionColor,colorHex,isCustomColor} from './collection-colors.js';
 import {hierarchy} from './hierarchy.js';
 
 export const id = () => crypto.randomUUID();
@@ -27,7 +28,7 @@ export function validate(s) {
   const item=x=>{check(x&&typeof x.id==='string'&&x.id&&!ids.has(x.id));ids.add(x.id)};
   const validTags=t=>t===undefined||(Array.isArray(t)&&t.every(v=>typeof v==='string'));
   check(validTags(s.tagSuggestions));
-  check(s.completed===undefined||(Array.isArray(s.completed)&&s.completed.every(h=>h&&typeof h.title==='string'&&typeof h.source==='string'&&typeof h.url==='string'&&typeof h.ref==='string'&&typeof h.id==='string'&&Number.isFinite(h.at))));
+  check(s.completed===undefined||(Array.isArray(s.completed)&&s.completed.every(h=>h&&typeof h.title==='string'&&typeof h.source==='string'&&typeof h.url==='string'&&typeof h.ref==='string'&&typeof h.id==='string'&&validTags(h.tags)&&(h.color===undefined||isCustomColor(h.color))&&Number.isFinite(h.at))));
   const card=x=>{item(x);check(validTags(x.tags));check(['url','title','note','icon'].every(k=>typeof x[k]==='string')&&x.url.length)};
   const group=c=>{item(c);check(typeof c.name==='string'&&Array.isArray(c.tags)&&c.tags.every(t=>typeof t==='string')&&typeof c.color==='string'&&Array.isArray(c.cards));c.cards.forEach(card)};
   s.collections.forEach(group);
@@ -139,7 +140,7 @@ export function markCompleted(s,ids,at=Date.now()){
   for(const collection of s.collections){
     for(const card of collection.cards){
       if(!ids.has(card.id)||completedRefs.has(card.id)||completedUrls.has(card.url))continue;
-      additions.push({id:id(),ref:card.id,title:card.title,url:card.url,source:paths.path(collection),at});
+      additions.push({id:id(),ref:card.id,title:card.title,url:card.url,source:paths.path(collection),color:colorHex(collectionColor(collection,paths)),tags:[...(card.tags||[])],at});
       completedUrls.add(card.url);
     }
   }

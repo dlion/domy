@@ -22,7 +22,8 @@ aside button,aside summary,aside .brand,.brand{color:var(--ink)}
 aside button:hover,aside summary:hover,aside .active{background:var(--hover);color:var(--strong)}
 #find{color:var(--muted);border:0;border-bottom:1px solid var(--line);border-radius:0;padding-left:8px}
 kbd{color:var(--muted);border-color:var(--line)}.side-label{color:var(--muted)}.brand{font:800 25px/1 "Inter",-apple-system,sans-serif;letter-spacing:-1.6px}
-.mark{width:27px;height:27px;border-radius:50% 50% 50% 5px;background:var(--accent);transform:rotate(-12deg)}.mark:before{width:7px;height:12px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(38deg);left:10px;top:4px}.mark:after{display:none}
+.mark{width:27px;height:27px;background:url('icons/domy.svg') center/contain no-repeat;transform:none;border-radius:0}
+.mark::before,.mark::after{display:none}
 #tag-nav{overflow:auto;flex-shrink:1}#tag-nav:empty{display:none}.tag-shortcut{display:block}.tag-shortcut:before{display:none}
 main{padding:clamp(24px,3vw,48px)}h1{font:650 clamp(33px,3.4vw,48px)/1.12 "Inter",-apple-system,sans-serif;letter-spacing:-1.8px}
 header{margin-bottom:20px}button.primary,.finish{background:var(--accent);color:var(--on-accent);border:0;border-radius:99px;box-shadow:none;padding:8px 14px}button.primary:hover,.finish:hover{background:var(--accent);filter:brightness(.92)}

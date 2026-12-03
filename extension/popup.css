@@ -20,3 +20,14 @@ form>label:first-child{font-weight:600}
 .queue{margin:2px 0 7px}.queue input{width:auto;margin:0;accent-color:var(--accent)}
 #save{width:100%;white-space:normal;overflow-wrap:anywhere}
 #feedback:not(:empty){margin-top:12px}
+#copies {margin-bottom:13px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+#copies h2 {font-size:11px;color:var(--muted);font-weight:600}
+#copies ul {padding:0;margin:6px 0 0;list-style:none;display:grid;gap:5px}
+.saved-copy {display:flex;align-items:baseline;gap:4px 7px;flex-wrap:wrap}
+.saved-path {font-size:12px;overflow-wrap:anywhere}
+.popup-tag {color:var(--tag-ink,var(--accent));font-size:11px;overflow-wrap:anywhere}
+#suggestions .popup-tag {border-radius:5px;background:transparent}
+#suggestions .popup-tag[aria-pressed=true] {
+  border-color:var(--tag-ink,var(--accent));
+  background:color-mix(in srgb,var(--tag-tint,var(--accent)) 12%,var(--surface));
+}

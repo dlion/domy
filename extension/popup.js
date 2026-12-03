@@ -1,3 +1,6 @@
+import {collectionColor,colorHex} from './collection-colors.js';
+import {accentPalette} from './contrast.js';
+import {el} from './ui.js';
 import {hierarchy} from './hierarchy.js';
 import {access} from './db.js';
 import {collection, makeCard, web, tabTags} from './model.js';
@@ -6,6 +9,14 @@ const $ = selector => document.querySelector(selector);
 const form = $('form'), destination = $('#destination'), name = $('#new-name');
 const feedback = $('#feedback'), tags = $('#tags');
 $('#open-domy').onclick = () => chrome.tabs.create({url:chrome.runtime.getURL('index.html')});
+
+function tagTint(node,group,tree) {
+  if (!group) return;
+  const color=colorHex(collectionColor(group,tree));
+  const palette=accentPalette(color);
+  node.style.setProperty('--tag-tint',color);
+  node.style.setProperty('--tag-ink','light-dark('+palette.light+', '+palette.dark+')');
+}
 
 async function init() {
   const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
@@ -22,39 +33,50 @@ async function init() {
   $('#icon').src = icon.href;
 
   const state = await access();
-  const copies = state.collections.filter(c => c.cards.some(x => x.url === tab.url));
-  const tree = hierarchy(state.collections);
-  for (const c of tree.ordered) destination.add(new Option(tree.path(c),c.id));
+  const tree = hierarchy(state.collections), copies = [], available = [];
+  for (const group of tree.ordered) {
+    const card = group.cards.find(x => x.url === tab.url);
+    if (card) copies.push({group,card});
+    else available.push(group);
+  }
+  for (const group of available) destination.add(new Option(tree.path(group),group.id));
   destination.add(new Option('＋ New collection…',''));
-  destination.value = copies.find(c => c.id === state.recent)?.id ?? copies[0]?.id ??
-    state.collections.find(c => c.id === state.recent)?.id ?? state.collections[0]?.id ?? '';
+  destination.value = available.find(group => group.id === state.recent)?.id ?? available[0]?.id ?? '';
 
-  let chosenTags = new Set();
+  if (copies.length) {
+    const saved=$('#copies');
+    saved.hidden=false;
+    for (const {group,card} of copies) {
+      const row=el('li','','saved-copy');
+      tagTint(row,group,tree);
+      row.append(el('span',tree.path(group),'saved-path'));
+      for (const tag of card.tags || []) row.append(el('span','#'+tag,'popup-tag'));
+      saved.querySelector('ul').append(row);
+    }
+  }
+
+  const chosenTags = new Set();
+  const suggestions = $('#suggestions');
+  for (const tag of tabTags(state)) {
+    const button = el('button','#'+tag,'popup-tag');
+    button.type = 'button';
+    button.setAttribute('aria-label',tag);
+    button.setAttribute('aria-pressed','false');
+    button.onclick = () => {
+      if (chosenTags.has(tag)) chosenTags.delete(tag); else chosenTags.add(tag);
+      button.setAttribute('aria-pressed',String(chosenTags.has(tag)));
+    };
+    suggestions.append(button);
+  }
+
   function updateDestination() {
     const group = state.collections.find(c => c.id === destination.value);
-    const saved = group?.cards.find(x => x.url === tab.url);
     name.hidden = Boolean(group);
     name.required = !group;
-    $('#copies').textContent = copies.length ? 'Saved in ' + copies.map(c => tree.path(c)).join(', ') : '';
-    $('#copies').hidden = !copies.length;
-    $('#save').textContent = saved ? 'Done' : group ? 'Save to ' + tree.path(group) : 'Create collection & save';
-    chosenTags = new Set();
-    tags.value = '';
-    $('#tag-editor summary').textContent = saved?.tags?.length ? 'Tags · ' + saved.tags.join(', ') : 'Add tags';
-    const suggestions = $('#suggestions');
-    suggestions.replaceChildren();
-    for (const tag of tabTags(state)) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = tag;
-      button.disabled = Boolean(saved?.tags?.includes(tag));
-      button.setAttribute('aria-pressed',String(button.disabled));
-      button.onclick = () => {
-        if (chosenTags.has(tag)) chosenTags.delete(tag); else chosenTags.add(tag);
-        button.setAttribute('aria-pressed',String(chosenTags.has(tag)));
-      };
-      suggestions.append(button);
-    }
+    $('#save').textContent = group ? 'Save to ' + tree.path(group) : 'Create collection & save';
+    suggestions.style.removeProperty('--tag-tint');
+    suggestions.style.removeProperty('--tag-ink');
+    tagTint(suggestions,group,tree);
   }
   destination.onchange = () => { updateDestination(); if (!name.hidden) name.focus(); };
   updateDestination();
@@ -73,17 +95,13 @@ async function init() {
           c = collection(title);
           s.collections.push(c);
         }
-        let x = c.cards.find(card => card.url === tab.url);
-        if (!x) {
-          x = makeCard(tab.url,tab.title,'',tab.favIconUrl);
-          c.cards.push(x);
-          c.modified = Date.now();
-        }
+        if (c.cards.some(card => card.url === tab.url))
+          throw Error('This link is already saved in that collection. Reopen this popup to refresh destinations.');
+        const card = makeCard(tab.url,tab.title,'',tab.favIconUrl);
         const additions = [...chosenTags,...tags.value.split(',').map(t => t.trim()).filter(Boolean)];
-        if (additions.length) {
-          x.tags = [...new Set([...(x.tags || []),...additions])];
-          c.modified = Date.now();
-        }
+        card.tags = [...new Set(additions)];
+        c.cards.push(card);
+        c.modified = Date.now();
         s.recent = c.id;
       });
       window.close();

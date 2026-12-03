@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>Save to DOMY</title>
+  <link rel="icon" href="icons/domy.svg">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="popup.css">
 </head>
@@ -12,11 +13,11 @@
     <div id="site"><img id="icon" alt="" hidden><span id="host"></span></div>
     <h1 id="page-title">Save current page</h1>
   </section>
+  <section id="copies" hidden><h2>Already saved in</h2><ul></ul></section>
   <form hidden>
     <label for="destination">Collection</label>
     <select id="destination"></select>
     <input id="new-name" aria-label="New collection name" placeholder="New collection name" maxlength="160" hidden>
-    <small id="copies" hidden></small>
     <details id="tag-editor"><summary>Add tags</summary>
       <input id="tags" aria-label="New tags, separated by commas" placeholder="New tags, separated by commas">
       <div id="suggestions" aria-label="Existing tags"></div>

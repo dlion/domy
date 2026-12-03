@@ -78,3 +78,20 @@ it('completion month uses the local calendar month',()=>{
   assert.equal(completionMonth(new Date(2026,11,1).getTime()),'2026-12');
   assert.equal(completionMonth(new Date(2027,0,1).getTime()),'2027-01');
 });
+
+it('Completed keeps a snapshot of tags and inherited color at the original path',()=>{
+  const s=initial(),parent=collection('Learning'),child=collection('December');
+  parent.color='#153f77';
+  child.parentId=parent.id;
+  const card=makeCard('https://example.org','Article');
+  card.tags=['reading'];
+  child.cards.push(card);
+  s.collections.push(parent,child);
+  markCompleted(s,new Set([card.id]),12345);
+  parent.color='#000000';
+  card.tags.push('later');
+  const [event]=s.completed;
+  assert.equal(event.color,'#153f77');
+  assert.equal(event.source,'Learning › December');
+  assert.deepEqual(event.tags,['reading']);
+});

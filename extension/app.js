@@ -1,3 +1,4 @@
+import {collectionColor,collectionColors as colors,colorHex,inheritsColor,isCustomColor as customColor} from './collection-colors.js';
 import {accentPalette} from './contrast.js';
 import {importBookmarks,bookmarkHtml} from './bookmark-files.js';
 import {hierarchy,setParent,trashBranch,restoreBranch,moveSibling} from './hierarchy.js';
@@ -117,13 +118,7 @@ function iconAction(label,name,fn){
 }
 function actions(entries,label='Collection actions'){const d=el('details');const sm=el('summary','•••');sm.setAttribute('aria-label',label);const box=el('div','','actions');
   for(const [name,fn] of entries)box.append(btn(name,()=>{d.open=false;return fn()}));d.append(sm,box);return d}
-const colors=[['','Indigo','#6669c7'],['Verde','Sage','#75937a'],['Blu','Ocean','#4276ac'],['Ambra','Ochre','#ad732e'],['Rosa','Rose','#b65a7a'],['Red','Red','#c54d4d']];
-function inheritsColor(c){
-  return Boolean(c.parentId && (c.inheritColor ?? !c.color));
-}
-const colorKey=c=>inheritsColor(c)?tree.byId.get(c.parentId)?.color||'':c.color;
-const customColor=value=>/^#[0-9a-f]{6}$/i.test(value);
-const colorHex=key=>customColor(key)?key:colors.find(([id])=>id===key)?.[2]||colors[0][2];
+const colorKey=c=>collectionColor(c,tree);
 const tint=c=>colorHex(colorKey(c));
 function applyTint(node,hex,property='--tint'){
   const palette=accentPalette(hex);
@@ -296,28 +291,33 @@ function row(x,c){
     bulkTools();
   }
   const completion=completedByRef.get(x.id)||completedByUrl.get(x.url);
-  if(completion){
-    const status=selecting?el('span','✓ Done','completion-mark'):btn('✓ Done',()=>{
-      nav('completed');
-      const target=document.getElementById('completed-'+completion.id);
-      target?.focus({preventScroll:true});target?.scrollIntoView({block:'center'});
-    },'completion-mark');
-    status.title='Completed '+new Date(completion.at).toLocaleDateString();
-    site.append(status);
-  }
+  const controls=el('div','','bookmark-controls');
   if(selecting){
     r.onclick=toggle;
     r.classList.toggle('selected',chosen.has(x.id));
     link.setAttribute('aria-pressed',String(chosen.has(x.id)));
+    if(completion){
+      const status=el('span','','icon-action completion-mark');
+      status.setAttribute('aria-label','Completed');
+      status.append(glyph('completed'));
+      controls.append(status);
+    }
   }else{
-    const quick=completion?null:iconAction('Mark as done','completed',()=>finishLinks(new Set([x.id])));
-    quick?.classList.add('complete-action');
+    const quick=completion?iconAction('View in Completed','completed',()=>{
+      nav('completed');
+      const target=document.getElementById('completed-'+completion.id);
+      target?.focus({preventScroll:true});target?.scrollIntoView({block:'center'});
+    }):iconAction('Mark as done','completed',()=>finishLinks(new Set([x.id])));
+    quick.classList.add('complete-action');
+    if(completion){
+      quick.classList.add('completion-mark');
+      quick.title='Completed '+new Date(completion.at).toLocaleDateString()+' · View in Completed';
+    }
     const menu=actions([['Edit link',()=>editLink(x)],['Edit tags',()=>editTags(x)],['Move to…',()=>move(new Set([x.id]))],['Move to Trash',()=>discard(new Set([x.id]))]],'Tab actions');
     menu.className='bookmark-menu';
-    const controls=el('div','','bookmark-controls');
-    if(quick)controls.append(quick);
-    controls.append(menu);r.append(controls);
+    controls.append(quick,menu);
   }
+  if(controls.children.length)r.append(controls);
   return r;
 }
 function bulkTools(){
@@ -493,6 +493,18 @@ function itemLine(title,detail,icon,...buttons){
  label.append(el('strong',title),el('span',detail,'meta'));
  line.append(icon,label,...buttons);return line;
 }
+function completionOrigins(){
+ const groups=[...state.collections], origins=new Map();
+ for(const entry of state.trash){
+   if(entry.kind==='group')groups.push(entry.value,...(entry.children||[]).map(child=>child.value));
+ }
+ const locations=hierarchy(groups);
+ for(const group of groups)for(const card of group.cards)origins.set(card.id,{group,card});
+ for(const entry of state.trash){
+   if(entry.kind==='card')origins.set(entry.value.id,{group:locations.byId.get(entry.parent),card:entry.value,path:entry.sourcePath});
+ }
+ return {origins,locations};
+}
 function renderCompleted(out){
  const history=state.completed.slice().sort((a,b)=>b.at-a.at);
  const dates=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
@@ -509,11 +521,26 @@ function renderCompleted(out){
    $('#tools select')?.focus();
  }));
  const visible=selectedMonth?history.filter(event=>completionMonth(event.at)===selectedMonth):history;
+ const {origins,locations}=completionOrigins();
  $('#counts').textContent=visible.length+(visible.length===1?' link completed':' links completed');
  for(const event of visible){
    const buttons=[btn('Undo completion',()=>change(s=>undoCompletion(s,event.id)),'quiet')];
    if(web(event.url))buttons.unshift(btn('Open',()=>openCards([event]),'quiet'));
-   const record=itemLine(event.title,dates.format(event.at)+' · '+event.source,glyph('completed'),...buttons);
+   const origin=origins.get(event.ref);
+   const group=origin?.group;
+   const source=origin?.path&&event.source===group?.name?origin.path:
+     group?.parentId&&event.source===group.name?locations.path(group):event.source;
+   const marker=el('span','','completed-source-icon');
+   marker.append(glyph('completed'));
+   const record=itemLine(event.title,source+' · '+dates.format(event.at),marker,...buttons);
+   const color=event.color||(group?colorHex(collectionColor(group,locations)):null);
+   if(color)applyTint(record,color);
+   const tags=event.tags??origin?.card.tags??[];
+   if(tags.length){
+     const chips=el('div','','completed-tags');
+     for(const tag of tags)chips.append(el('span','#'+tag,'completed-tag'));
+     record.querySelector('.item-label').append(chips);
+   }
    record.id='completed-'+event.id;record.tabIndex=-1;out.append(record);
  }
 }
