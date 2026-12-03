@@ -13,7 +13,7 @@ DOMY turns the new tab page in Brave into a personal collection of saved links. 
 
 If you install from a Git clone, select the **extension** directory instead.
 
-If you already use DOMY from another folder, export your backup first. After loading the clone, use **Import & backup → Restore backup** to bring your workspace across.
+If you already use DOMY from another folder, export your backup first. After loading the clone, use **Tools → Restore backup** to bring your workspace across.
 
 ## Update
 
@@ -25,14 +25,13 @@ Pin DOMY from the browser’s Extensions menu. On any web page, click its checkm
 
 ## Organize your links
 
-- Choose **New subcollection** from a top-level collection’s menu. Both levels can hold links. Use **Edit collection → Parent collection** to move a leaf collection. Opening a collection opens its direct links. Moving it to Trash and restoring it includes its subcollections. DOMY 0.7 reads earlier backups and exports version 2 backups.
+- Choose **New subcollection** beside a top-level collection. Both levels can hold links. Use **Edit collection → Parent collection** to move a leaf collection. Opening a collection opens its direct links. Moving it to Trash and restoring it includes its subcollections. DOMY 0.7 reads earlier backups and exports version 2 backups.
 - Choose Grid, Cards, List or Compact and filter by tag or collection color.
 - Use the drag handle to move a saved link. Click its title to open it.
 - Press **/** to search saved titles and URLs, or switch the search to collections.
 - Star a collection to find it under **Starred**. The bookmark in a collection header queues its direct links. Select **Done** on a saved link to jump to its completion record.
 - Add individual links to **Next**, set their order, and mark them done to keep a dated history.
 - Review duplicate URLs across collections and restore deleted items from Trash.
-- Import Toby v3 JSON exports or export a DOMY backup.
 
 ## Run the behavior tests
 
