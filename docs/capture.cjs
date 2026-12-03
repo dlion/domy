@@ -77,7 +77,7 @@ const crypto = require('node:crypto');
       await page.locator('#nav').getByRole('button',{name:'Starred',exact:true}).click();
       await child.waitFor();
       assert.equal(await page.locator('#content article').count(),1);
-      const museum=child.locator('.entry').filter({has:child.getByRole('button',{name:'Museo Picasso Málaga',exact:true})});
+      const museum=child.locator('.entry').filter({has:page.getByRole('button',{name:'Museo Picasso Málaga',exact:true})});
       await museum.getByRole('button',{name:'Mark as done',exact:true}).click();
       await museum.getByRole('button',{name:'✓ Done',exact:true}).click();
       assert(await page.locator('.item-line[id^="completed-"]:focus').getByText('Museo Picasso Málaga').isVisible());
