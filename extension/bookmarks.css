@@ -391,3 +391,5 @@
 #window-scope {width:100%;margin-top:7px}
 .window-tabs + .window-tabs {margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
 .window-title {margin:2px 0 7px;font-size:12px;color:var(--muted)}
+.notification-settings {font-size:13px;color:var(--accent);padding:4px 7px;border-radius:6px}
+.notification-settings:is(:hover,:focus-visible) {background:var(--hover)}

@@ -10,7 +10,7 @@ async function showNotification(id,message){
     if(await chrome.notifications.getPermissionLevel()==='denied')return 'blocked';
     const result=await chrome.notifications.create(id,{
       type:'basic',iconUrl:chrome.runtime.getURL('icons/domy-128.png'),
-      title:'DOMY reminder',message,requireInteraction:true
+      title:'DOMY reminder',message,requireInteraction:true,silent:false
     });
     return result?'sent':'failed';
   }catch(error){

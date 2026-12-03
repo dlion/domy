@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {initial,collection,makeCard,normalizeWorkspace,validate,moveCards} from '../extension/model.js';
-import {localDateParts,parseReminderDate,reminderSchedule,requiresSnoozeConfirmation,saveReminder} from '../extension/reminders.js';
+import {earliestReminderMinute,localDateParts,parseReminderDate,reminderSchedule,requiresSnoozeConfirmation,saveReminder} from '../extension/reminders.js';
 import {trashBranch,restoreBranch} from '../extension/hierarchy.js';
 
 const now=Date.UTC(2030,0,1);
@@ -69,4 +69,9 @@ test('starting again from a collection replaces an overdue reminder without carr
   assert.notEqual(next.id,old.id);
   assert.equal(next.snoozes,0);
   assert.equal(next.delivery,undefined);
+});
+
+test('today starts at the next whole minute and rolls over at midnight',()=>{
+  assert.deepEqual(earliestReminderMinute(new Date(2030,0,1,10,17,42).getTime()),{date:'2030-01-01',time:'10:18'});
+  assert.deepEqual(earliestReminderMinute(new Date(2030,0,1,23,59,59).getTime()),{date:'2030-01-02',time:'00:00'});
 });

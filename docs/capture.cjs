@@ -330,8 +330,20 @@ const crypto = require('node:crypto');
       await firstLink.locator('summary[aria-label="Tab actions"]').click();
       await firstLink.getByRole('button',{name:'Set reminder…'}).click();
       assert.equal(await editor.getByLabel('Time',{exact:true}).inputValue(),'');
+      const dayInput=editor.getByLabel('Date',{exact:true}),timeInput=editor.getByLabel('Time',{exact:true});
+      const {today,earliest}=await target.evaluate(async ()=>{
+        const {earliestReminderMinute,localDateParts}=await import('./reminders.js');
+        return {today:localDateParts(new Date()).date,earliest:earliestReminderMinute()};
+      });
+      assert.equal(await dayInput.getAttribute('min'),earliest.date);
+      if(earliest.date===today){
+        await dayInput.fill(today);
+        await timeInput.fill('00:00');
+        assert.equal(await timeInput.evaluate(input=>input.validity.rangeUnderflow),true);
+      }
       await editor.getByLabel('Date',{exact:true}).fill(future[0]);
-      await editor.getByLabel('Time',{exact:true}).fill('08:30');
+      assert.equal(await timeInput.getAttribute('min')||'','');
+      await timeInput.fill('08:30');
       await editor.getByRole('button',{name:'Save',exact:true}).click();
       await firstLink.getByRole('button',{name:'View reminder',exact:true}).waitFor();
       await target.waitForFunction(async ()=>Boolean(await chrome.alarms.get('domy-reminders')));
@@ -404,10 +416,13 @@ const crypto = require('node:crypto');
       await otherTab.waitFor();
       await scope.selectOption('current');
       await otherTab.waitFor({state:'detached'});
-      await scope.selectOption('all');
+      await scope.selectOption('window:'+extraWindow);
+      await otherTab.waitFor();
+      assert.equal(await target.locator('#open .window-tabs').count(),1);
       await otherTab.locator('.live').click();
       await target.getByRole('button',{name:'Other window fixture',exact:true}).waitFor();
       await target.evaluate(id=>chrome.windows.remove(id),extraWindow);
+      await target.waitForFunction(()=>document.querySelector('#window-scope').value==='all');
 
 
 

@@ -1,4 +1,4 @@
-import {localDateParts,parseReminderDate,reminderKey,reminderTargets,requiresSnoozeConfirmation,saveReminder} from './reminders.js';
+import {earliestReminderMinute,localDateParts,parseReminderDate,reminderKey,reminderTargets,requiresSnoozeConfirmation,saveReminder} from './reminders.js';
 import {collectionColor,collectionColors as colors,colorHex,inheritsColor,isCustomColor as customColor} from './collection-colors.js';
 import {accentPalette} from './contrast.js';
 import {importBookmarks,bookmarkHtml} from './bookmark-files.js';
@@ -176,14 +176,35 @@ async function editReminder(kind,targetId,fromList=false){
   const parts=current?localDateParts(new Date(current.dueAt)):null;
   const day=el('input'),time=el('input');
   day.type='date';time.type='time';day.required=time.required=true;
-  day.min=localDateParts(new Date()).date;
-  day.value=parts?.date||'';
+  const earliest=earliestReminderMinute();
+  day.value=parts&&parts.date>=earliest.date?parts.date:'';
   time.value=parts?.time||state.lastReminderTime;
+  const hint=el('p','','meta');
+  hint.setAttribute('aria-live','polite');
+  const clock=new Intl.DateTimeFormat(undefined,{timeStyle:'short'});
+  function updateLimits(){
+    const minimum=earliestReminderMinute();
+    day.min=minimum.date;
+    time.min=day.value===minimum.date?minimum.time:'';
+    const message=time.min?'Earliest available today: '+clock.format(new Date(day.value+'T'+time.min)):'';
+    if(hint.textContent!==message)hint.textContent=message;
+  }
+  day.addEventListener('input',()=>{
+    updateLimits();
+    if(time.value&&time.min&&time.value<time.min)time.value='';
+  });
+  updateLimits();
+  if(time.value&&time.min&&time.value<time.min)time.value='';
   const dateFields=bar(labeled('Date',day),labeled('Time',time));
   dateFields.classList.add('reminder-fields');
+  const timer=setInterval(updateLimits,1000);
   const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
   const summary=el('p',target.card?tree.path(target.group)+' · '+target.title:tree.path(target.group),'meta');
-  if(!await ask(current?'Edit reminder':'Choose date and time',summary,dateFields,el('p',zone,'meta')))return;
+  let accepted;
+  try{
+    accepted=await ask(current?'Edit reminder':'Choose date and time',summary,dateFields,hint,el('p',zone,'meta'));
+  }finally{clearInterval(timer)}
+  if(!accepted)return;
   const dueAt=parseReminderDate(day.value,time.value);
   const checkCurrent=s=>{
     const actual=s.reminders.find(r=>r.kind===kind&&r.targetId===targetId);
@@ -714,11 +735,19 @@ function renderReminders(out){
   const test=btn('Test notification',async()=>{
     notification.textContent='';
     const {delivery}=await chrome.runtime.sendMessage({type:'test-reminder-notification'});
-    notification.textContent=delivery==='sent'?'Brave accepted the notification. If you did not see a banner, check Brave in macOS Notifications and your Focus mode.':
+    notification.textContent=delivery==='sent'?'Brave accepted the notification. If you did not see a banner, check Brave in macOS Notifications. Enable Play sound for notification to hear alerts.':
       delivery==='blocked'?'Brave has blocked DOMY notifications. Overdue reminders still appear here.':'Brave could not show the test notification. Overdue reminders still appear here.';
   },'quiet');
   notification.setAttribute('role','status');
-  $('#tools').append(bar(test,notification));
+  const notificationTools=bar(test);
+  if(/Mac/.test(navigator.userAgentData?.platform||navigator.platform)){
+    const settings=el('a','macOS notification settings ↗','notification-settings');
+    settings.href='x-apple.systempreferences:com.apple.Notifications-Settings.extension';
+    settings.title='Open System Settings to manage Brave notifications and sound';
+    notificationTools.append(settings);
+  }
+  notificationTools.append(notification);
+  $('#tools').append(notificationTools);
   for(const [title,entries] of [['Overdue',due],['Upcoming',upcoming]]){
     if(!entries.length)continue;
     out.append(el('h2',title,'section-heading'));
@@ -855,7 +884,7 @@ const windowNames=new Map();
 $('#window-scope').value=windowScope;
 $('#window-scope').onchange=()=>{
  windowScope=$('#window-scope').value;
- localStorage.setItem('domy-window-scope',windowScope);
+ localStorage.setItem('domy-window-scope',windowScope==='current'?'current':'all');
  updateTabs().catch(error=>notify(error.message));
 };
 async function updateTabs(){
@@ -869,21 +898,32 @@ async function updateTabs(){
    .sort((a,b)=>a.id===current.id?-1:b.id===current.id?1:a.id-b.id);
  const groups=[];
  windowNames.clear();
+ const scope=$('#window-scope');
+ const options=[['all','All windows'],['current','Current window']];
  let others=0;
  for(const window of visible){
    const label=window.id===current.id?'This window':'Window '+ ++others;
    windowNames.set(window.id,label);
-   if(windowScope==='current'&&window.id!==current.id)continue;
+   if(window.id!==current.id)options.push(['window:'+window.id,label]);
    const links=(window.tabs||[]).map(t=>({...t,url:t.pendingUrl||t.url})).filter(t=>web(t.url));
-   if(links.length)groups.push({label,links});
+   if(links.length)groups.push({id:window.id,label,links});
  }
- tabs=groups.flatMap(group=>group.links);
+ if(!options.some(([value])=>value===windowScope)){
+   windowScope='all';
+   localStorage.setItem('domy-window-scope','all');
+ }
+ if(options.length!==scope.options.length||options.some(([value,label],i)=>scope.options[i].value!==value||scope.options[i].text!==label)){
+   scope.replaceChildren(...options.map(([value,label])=>new Option(label,value)));
+ }
+ scope.value=windowScope;
+ const shownGroups=groups.filter(group=>windowScope==='all'||group.id===(windowScope==='current'?current.id:Number(windowScope.slice(7))));
+ tabs=shownGroups.flatMap(group=>group.links);
  const out=$('#open');out.replaceChildren();
  if(!tabs.length){out.append(el('p','Open a web page to save it.','empty'));return}
  out.append(el('p','Drag a tab to a collection.','hint'));
- for(const group of groups){
+ for(const group of shownGroups){
    const section=el('section','','window-tabs');
-   if(windowScope==='all')section.append(el('h3',group.label,'window-title'));
+   if(windowScope!=='current')section.append(el('h3',group.label,'window-title'));
    renderWindowTabs(section,group.links);
    out.append(section);
  }

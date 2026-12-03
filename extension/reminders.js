@@ -37,6 +37,10 @@ export function localDateParts(date) {
   };
 }
 
+export function earliestReminderMinute(now=Date.now()) {
+  return localDateParts(new Date(Math.floor(now/60000)*60000+60000));
+}
+
 export function parseReminderDate(date,time,now=Date.now()) {
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!validReminderTime(time))
     throw Error('Choose a date and time.');
