@@ -2,14 +2,15 @@ import {accentPalette} from './contrast.js';
 import {importBookmarks,bookmarkHtml} from './bookmark-files.js';
 import {hierarchy,setParent,trashBranch,restoreBranch,moveSibling} from './hierarchy.js';
 import {access,onUpdate} from './db.js';
-import {collection,makeCard,validate,matches,web,tabTags,byUrl,moveDestinations,moveCards,addNext,normalizeWorkspace,completeNext,undoCompletion,updateLink} from './model.js';
+import {collection,makeCard,validate,matches,web,tabTags,byUrl,moveDestinations,moveCards,markCompleted,normalizeWorkspace,completionMonth,undoCompletion,updateLink} from './model.js';
 import {el,btn,select,input,notify,ask} from './ui.js';
 const $=s=>document.querySelector(s);
-const names={home:'Collections',starred:'Starred',next:'Next',dups:'Duplicates',trash:'Trash'};
+const names={home:'Collections',starred:'Starred',completed:'Completed',dups:'Duplicates',trash:'Trash'};
 let state,page='home',query='',color='',tag='',fileMode,tabs=[],chosen=new Set();
 let selecting=false, focusedCollection='', searchScope='tabs';
 let tree;
-let queuedUrls=new Set(), completedByRef=new Map(), completedByUrl=new Map();
+let selectedMonth='';
+const completedByRef=new Map(), completedByUrl=new Map();
 const locate=(s,id)=>s.collections.find(c=>c.id===id);
 const owner=(s,id)=>s.collections.find(c=>c.cards.some(x=>x.id===id));
 const count=s=>s.collections.reduce((n,c)=>n+c.cards.length,0);
@@ -18,7 +19,7 @@ const bar=(...nodes)=>{const b=el('div','','bar');b.append(...nodes);return b};
 const requireValue=(v,msg)=>{if(!v)throw Error(msg);return v};
 async function change(fn){state=await access(fn);render()}
 async function refresh(){state=await access();render()}
-function nav(p){filterFolds.clear();focusedCollection='';page=p;selecting=false;query='';tag='';color='';chosen.clear();render()}
+function nav(p){selectedMonth='';filterFolds.clear();focusedCollection='';page=p;selecting=false;query='';tag='';color='';chosen.clear();render()}
 function pick(options,value,label,fn){
   const n=select(options,value);n.setAttribute('aria-label',label);n.title=label;n.onchange=()=>Promise.resolve(fn(n.value)).catch(e=>notify(e.message));return n;
 }
@@ -57,29 +58,30 @@ async function move(ids){
   if(result.moved&&!candidates.some(c=>c.id===target.id))await jump(target.id);
   notify(result.moved+' moved'+(result.skipped?' · '+result.skipped+' already saved in destination':''));
 }
-async function enqueue(ids){
-  let added;await change(s=>{added=addNext(s,ids)});
-  notify(added?'Added to Next':'Already in Next');
+async function finishLinks(ids){
+  let added;
+  await change(s=>{added=markCompleted(s,ids)});
+  notify(added===0?'Already completed':added===1?'Marked as done':added+' links marked as done');
 }
-async function discard(ids,group=false){await change(s=>{
-  const removed=new Set(ids), locations=hierarchy(s.collections);
-  if(group)for(const id of ids){
-    for(const c of trashBranch(s,id))for(const x of c.cards)removed.add(x.id);
-  }
-  else for(const c of s.collections)c.cards=c.cards.filter((x,i)=>{if(!ids.has(x.id))return true;s.trash.push({kind:'card',value:x,parent:c.id,parentName:c.name,sourcePath:locations.path(c),index:i});c.modified=Date.now();return false});
-  if(s.next.some(id=>removed.has(id))){
-    const removedUrls=new Map(), replacements=new Map();
-    for(const entry of s.trash){
-      const cards=entry.kind==='card'?[entry.value]:[entry,...(entry.children||[])].flatMap(t=>t.value.cards);
-      for(const card of cards)if(removed.has(card.id))removedUrls.set(card.id,card.url);
-    }
-    for(const c of s.collections)for(const x of c.cards){
-      if(!replacements.has(x.url))replacements.set(x.url,x.id);
-    }
-    s.next=s.next.map(id=>removed.has(id)?replacements.get(removedUrls.get(id)):id).filter(Boolean);
-  }
-  chosen.clear();
-})}
+async function trashCollection(id){
+  const group=locate(state,id);
+  if(!group)return;
+  const children=tree.children.get(id)||[];
+  const description='Move “'+tree.path(group)+'” and its links'+(children.length?' and subcollections':'')+' to Trash? You can restore it later.';
+  if(await ask('Move collection to Trash?',el('p',description)))await change(s=>trashBranch(s,id));
+}
+async function discard(ids){
+  await change(s=>{
+    const locations=hierarchy(s.collections);
+    for(const c of s.collections)c.cards=c.cards.filter((card,index)=>{
+      if(!ids.has(card.id))return true;
+      s.trash.push({kind:'card',value:card,parent:c.id,parentName:c.name,sourcePath:locations.path(c),index});
+      c.modified=Date.now();
+      return false;
+    });
+    chosen.clear();
+  });
+}
 async function restoreItem(id){await change(s=>{
   const i=s.trash.findIndex(t=>t.value.id===id);if(i<0)return;
   const t=s.trash[i];if(t.kind==='group')restoreBranch(s,t);
@@ -99,7 +101,7 @@ const iconPaths={
  dups:'M6 5h8v9H6z M3 11H2V2h9v1',
  trash:'M2 4h12 M6 4V2h4v2 M4 4l1 10h6l1-10 M7 6v5 M9 6v5',
  starred:'M8 1.5l2 4.1 4.5.7-3.2 3.2.7 4.5-4-2.1-4 2.1.7-4.5-3.2-3.2 4.5-.7z',
- next:'M4 2h8v12l-4-3-4 3z'
+ completed:'M8 1.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 1 1 0-13z M4.7 8.2l2.2 2.2 4.4-4.6'
 };
 function glyph(name,filled=false){
   const ns='http://www.w3.org/2000/svg';
@@ -296,7 +298,7 @@ function row(x,c){
   const completion=completedByRef.get(x.id)||completedByUrl.get(x.url);
   if(completion){
     const status=selecting?el('span','✓ Done','completion-mark'):btn('✓ Done',()=>{
-      nav('next');
+      nav('completed');
       const target=document.getElementById('completed-'+completion.id);
       target?.focus({preventScroll:true});target?.scrollIntoView({block:'center'});
     },'completion-mark');
@@ -308,11 +310,13 @@ function row(x,c){
     r.classList.toggle('selected',chosen.has(x.id));
     link.setAttribute('aria-pressed',String(chosen.has(x.id)));
   }else{
-    const queued=queuedUrls.has(x.url);
-    const quick=btn('',()=>enqueue([x.id]),'queue-action');quick.append(glyph('next',queued));
-    quick.disabled=queued;quick.setAttribute('aria-label',queued?'Already in Next':'Add to Next');quick.title=queued?'Already in Next':'Add to Next';
+    const quick=completion?null:iconAction('Mark as done','completed',()=>finishLinks(new Set([x.id])));
+    quick?.classList.add('complete-action');
     const menu=actions([['Edit link',()=>editLink(x)],['Edit tags',()=>editTags(x)],['Move to…',()=>move(new Set([x.id]))],['Move to Trash',()=>discard(new Set([x.id]))]],'Tab actions');
-    menu.className='bookmark-menu';const controls=el('div','','bookmark-controls');controls.append(quick,menu);r.append(controls);
+    menu.className='bookmark-menu';
+    const controls=el('div','','bookmark-controls');
+    if(quick)controls.append(quick);
+    controls.append(menu);r.append(controls);
   }
   return r;
 }
@@ -320,12 +324,11 @@ function bulkTools(){
   const b=$('#bulk');if(!b)return;b.replaceChildren();b.hidden=!selecting;
   if(!selecting)return;
   b.append(el('strong',chosen.size+' selected'));
-  if(chosen.size){const ids=new Set(chosen);b.append(btn('Move…',()=>move(ids)),iconAction('Add to Next','next',()=>enqueue(ids)),btn('Open',()=>openCards(state.collections.flatMap(c=>c.cards).filter(x=>ids.has(x.id)))),iconAction('Move to Trash','trash',()=>discard(ids)))}
+  if(chosen.size){const ids=new Set(chosen);b.append(btn('Move…',()=>move(ids)),iconAction('Mark as done','completed',()=>finishLinks(ids)),btn('Open',()=>openCards(state.collections.flatMap(c=>c.cards).filter(x=>ids.has(x.id)))),iconAction('Move to Trash','trash',()=>discard(ids)))}
   b.append(btn('Done',()=>{selecting=false;chosen.clear();render()}));
 }
 
 function sortedCollections(){const a=state.collections.slice();const cmp={alpha:(a,b)=>a.name.localeCompare(b.name),modified:(a,b)=>b.modified-a.modified,created:(a,b)=>b.created-a.created,star:(a,b)=>Number(b.star)-Number(a.star)}[state.sort];return cmp?a.sort(cmp):a}
-function shift(array,index,step){if(index<0||index+step<0||index+step>=array.length)return;const [v]=array.splice(index,1);array.splice(index+step,0,v)}
 const shown=new Map();
 const sideFolds=new Set();
 const filterFolds=new Map();
@@ -374,15 +377,12 @@ function groupView(c){
  const star=btn(c.star?'★':'☆',()=>change(s=>{const g=locate(s,c.id);if(g)g.star=!g.star}),'collection-icon');
  star.title=c.star?'Remove from Starred':'Add to Starred';
  star.setAttribute('aria-label',star.title);star.setAttribute('aria-pressed',String(c.star));
- const queue=btn('',()=>enqueue(c.cards.map(x=>x.id)),'collection-icon');queue.append(glyph('next'));
- queue.title='Add all '+c.cards.length+' direct links to Next';
- queue.setAttribute('aria-label',queue.title);
- const tools=bar(star,...(c.parentId?[]:[iconAction('New subcollection','subcollection',()=>edit(null,c.id))]),...(c.cards.length?[queue]:[]),actions([
+ const tools=bar(star,...(c.parentId?[]:[iconAction('New subcollection','subcollection',()=>edit(null,c.id))]),actions([
   ['Add a link…',()=>addTo(c)],
   ['Edit collection',()=>edit(c)],
   ...(c.cards.some(x=>web(x.url))?[['Open all tabs in this collection',()=>openCards(c.cards)]]:[]),
   ...[-1,1].filter(step=>state.sort==='manual'&&siblings[position+step]).map(step=>[step<0?'Move up':'Move down',()=>change(s=>{s.sort='manual';moveSibling(s.collections,c.id,step)})]),
-  ['Move to Trash',()=>discard(new Set([c.id]),true)]
+  ['Move to Trash',()=>trashCollection(c.id)]
  ]));
 
  const top=el('div','','group-head');top.append(heading,tools);a.append(top);
@@ -474,8 +474,6 @@ function render(){
    if(!completedByRef.has(event.ref))completedByRef.set(event.ref,event);
    if(event.url&&!completedByUrl.has(event.url))completedByUrl.set(event.url,event);
  }
- const queuedIds=new Set(state.next);
- queuedUrls=new Set(state.collections.flatMap(c=>c.cards.filter(x=>queuedIds.has(x.id)).map(x=>x.url)));
  $('#create').hidden=page!=='home';
  $('#heading').textContent=names[page];$('#heading').prepend(glyph(page));$('#counts').textContent=state.collections.length+' collections · '+count(state)+' saved tabs';
  $('#nav').replaceChildren(...Object.entries(names).filter(([k])=>k!=='dups').map(([k,v])=>{const button=btn(v,()=>nav(k),page===k?'active':'');button.prepend(glyph(k));return button}));
@@ -485,41 +483,39 @@ function render(){
  if(tags.length){tagNav.append(el('div','Tags','side-label'));for(const t of tags)tagNav.append(btn('# '+t,()=>filterTag(t),'shortcut tag-shortcut'))}
  const out=$('#content');out.replaceChildren();$('#tools').replaceChildren();
  if(page==='home'||page==='starred'){if(page==='starred')$('#counts').textContent=state.collections.filter(c=>c.star).length+' starred collections';return home()}
- if(page==='next')renderNext(out);
+ if(page==='completed')renderCompleted(out);
  if(page==='dups')renderDuplicates(out);
  if(page==='trash')renderTrash(out);
- if(!out.children.length)out.append(el('p',{next:'Add a saved link to Next.',dups:'No duplicate URLs in your collections.',trash:'Trash is empty.'}[page],'empty'));
+ if(!out.children.length)out.append(el('p',{completed:'Mark a saved link as done to see it here.',dups:'No duplicate URLs in your collections.',trash:'Trash is empty.'}[page],'empty'));
 }
 function itemLine(title,detail,icon,...buttons){
  const line=el('div','','item-line'),label=el('div','','item-label');
  label.append(el('strong',title),el('span',detail,'meta'));
  line.append(icon,label,...buttons);return line;
 }
-function sectionHeading(title,n){const h=el('h2',title,'section-heading');h.append(el('span',String(n),'count'));return h}
-function renderNext(out){
- const history=state.completed||[];
- const links=new Map();
- if(state.next.length)for(const c of state.collections)for(const x of c.cards)links.set(x.id,{c,x});
+function renderCompleted(out){
+ const history=state.completed.slice().sort((a,b)=>b.at-a.at);
  const dates=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
- $('#counts').textContent=state.next.length+' in queue · '+history.length+' completed';
- out.append(sectionHeading('Up next',state.next.length));
- if(!state.next.length)out.append(el('p','Your queue is clear. Add a saved link to Next.','empty'));
- for(const id of state.next){
-   const item=links.get(id);if(!item)continue;
-   const {c,x}=item;
-   const line=itemLine(x.title,tree.path(c)+' · '+domain(x.url),favicon(x.url,x.icon),
-     btn('Open',()=>openCards([x]),'quiet'),
-     actions([[-1,'Move up'],[1,'Move down']].map(([step,name])=>[name,()=>change(s=>shift(s.next,s.next.indexOf(id),step))]),'Queue order'),
-     btn('Remove from Next',()=>change(s=>{s.next=s.next.filter(ref=>ref!==id)}),'quiet'),
-     btn('✓ Done',async()=>{await change(s=>completeNext(s,id));notify('Moved to Completed.')},'finish'));
-   out.append(line);
+ const monthNames=new Intl.DateTimeFormat(undefined,{month:'long',year:'numeric'});
+ const months=new Map();
+ for(const event of history){
+   const key=completionMonth(event.at);
+   if(!months.has(key))months.set(key,monthNames.format(event.at));
  }
- if(history.length){out.append(sectionHeading('Completed',history.length));for(const h of history){
-   const date=dates.format(h.at);
-   const record=itemLine(h.title,date+' · '+h.source,el('span','✓','complete-icon'),
-     ...(web(h.url)?[btn('Open',()=>openCards([h]),'quiet'),btn('Undo completion',()=>change(s=>undoCompletion(s,h.id)),'quiet')]:[]));
-   record.id='completed-'+h.id;record.tabIndex=-1;out.append(record);
- }}
+ if(!months.has(selectedMonth))selectedMonth='';
+ if(months.size)$('#tools').append(pick([['','All months'],...months],selectedMonth,'Completed month',month=>{
+   selectedMonth=month;
+   render();
+   $('#tools select')?.focus();
+ }));
+ const visible=selectedMonth?history.filter(event=>completionMonth(event.at)===selectedMonth):history;
+ $('#counts').textContent=visible.length+(visible.length===1?' link completed':' links completed');
+ for(const event of visible){
+   const buttons=[btn('Undo completion',()=>change(s=>undoCompletion(s,event.id)),'quiet')];
+   if(web(event.url))buttons.unshift(btn('Open',()=>openCards([event]),'quiet'));
+   const record=itemLine(event.title,dates.format(event.at)+' · '+event.source,glyph('completed'),...buttons);
+   record.id='completed-'+event.id;record.tabIndex=-1;out.append(record);
+ }
 }
 function trashCopyButton(c,x){
  return iconAction('Move copy from '+tree.path(c)+' to Trash','trash',()=>discard(new Set([x.id])));

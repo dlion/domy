@@ -14,6 +14,6 @@ let timer;
 export function notify(msg){const o=document.querySelector('output');o.textContent=msg;clearTimeout(timer);timer=setTimeout(()=>o.textContent='',6500)}
 export function ask(title,...fields){
   const d=document.querySelector('#editor');d.querySelector('h2').textContent=title;
-  d.querySelector('#fields').replaceChildren(...fields);d.querySelector('button[value=ok]').textContent=/Delete this|Empty Trash/.test(title)?'Delete permanently':/Import/.test(title)?'Import':/Open /.test(title)?'Open':/Replace/.test(title)?'Restore':/^Move /.test(title)?'Move':'Save';d.returnValue='cancel';d.showModal();d.querySelector('#cancel').onclick=()=>d.close('cancel');
+  d.querySelector('#fields').replaceChildren(...fields);d.querySelector('button[value=ok]').textContent=/Delete this|Empty Trash/.test(title)?'Delete permanently':/Import/.test(title)?'Import':/Open /.test(title)?'Open':/Replace/.test(title)?'Restore':/^Move collection to Trash/.test(title)?'Move to Trash':/^Move /.test(title)?'Move':'Save';d.returnValue='cancel';d.showModal();d.querySelector('#cancel').onclick=()=>d.close('cancel');
   return new Promise(resolve=>d.addEventListener('close',()=>{for(const key of ['--dialog-tint','--dialog-tint-ink','--dialog-on-tint'])d.style.removeProperty(key);resolve(d.returnValue==='ok')},{once:true}));
 }

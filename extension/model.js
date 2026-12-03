@@ -1,3 +1,5 @@
+import {hierarchy} from './hierarchy.js';
+
 export const id = () => crypto.randomUUID();
 export const collection = name => ({id:id(),name,star:false,collapsed:false,color:'',tags:[],created:Date.now(),modified:Date.now(),cards:[]});
 export const initial = () => ({collections:[],next:[],completed:[],trash:[],imports:[],layoutVersion:3,view:'list',sort:'manual',recent:''});
@@ -129,35 +131,29 @@ export function moveCards(s, ids, to) {
   return {moved,skipped};
 }
 
-export function addNext(s,ids) {
-  const before = s.next.length;
-  const links = new Set(s.collections.flatMap(c=>c.cards.map(x=>x.id)));
-  s.next.push(...Array.from(ids).filter(id=>links.has(id)));
-  normalizeWorkspace(s);
-  return s.next.length - before;
-}
-
-export function completeNext(s,ref,at=Date.now()){
-  if(!s.next.includes(ref))return false;
-  for(const c of s.collections){
-    const x=c.cards.find(card=>card.id===ref);
-    if(!x)continue;
-    s.completed ||= [];
-    s.completed.unshift({id:id(),ref,title:x.title,url:x.url,source:c.name,at});
-    s.next=s.next.filter(i=>i!==ref);
-    return true;
+export function markCompleted(s,ids,at=Date.now()){
+  const paths=hierarchy(s.collections);
+  const completedRefs=new Set(s.completed.map(event=>event.ref));
+  const completedUrls=new Set(s.completed.map(event=>event.url));
+  const additions=[];
+  for(const collection of s.collections){
+    for(const card of collection.cards){
+      if(!ids.has(card.id)||completedRefs.has(card.id)||completedUrls.has(card.url))continue;
+      additions.push({id:id(),ref:card.id,title:card.title,url:card.url,source:paths.path(collection),at});
+      completedUrls.add(card.url);
+    }
   }
-  return false;
+  s.completed=[...additions,...s.completed];
+  return additions.length;
 }
 
 export function undoCompletion(s, historyId) {
-  const event = s.completed.find(h => h.id === historyId);
-  if (!event) return;
-  const cards = s.collections.flatMap(c => c.cards);
-  const card = cards.find(x => x.id === event.ref) || cards.find(x => x.url === event.url);
-  if (!card) throw Error('Restore or save this link before returning it to Next.');
-  addNext(s, [card.id]);
-  s.completed = s.completed.filter(h => h.id !== historyId);
+  s.completed=s.completed.filter(event=>event.id!==historyId);
+}
+
+export function completionMonth(at){
+  const date=new Date(at);
+  return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0');
 }
 
 export function updateLink(s, id, title, url) {

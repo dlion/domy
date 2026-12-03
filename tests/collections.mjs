@@ -1,6 +1,6 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { initial, collection, makeCard, addNext, completeNext, moveCards, normalizeWorkspace } from '../extension/model.js';
+import { initial, collection, makeCard, markCompleted, completionMonth, moveCards, normalizeWorkspace } from '../extension/model.js';
 
 describe('Given two collections containing the same URL', () => {
   let workspace, first, second, original, copy;
@@ -15,9 +15,10 @@ describe('Given two collections containing the same URL', () => {
     workspace.collections.push(first, second);
   });
 
-  it('when both links are queued, then Next contains one entry', () => {
-    addNext(workspace, [original.id, copy.id]);
-    assert.deepEqual(workspace.next, [original.id]);
+  it('when both links are marked as done, then Completed contains one entry', () => {
+    assert.equal(markCompleted(workspace,new Set([original.id,copy.id])),1);
+    assert.equal(workspace.completed[0].ref,original.id);
+    assert.equal(markCompleted(workspace,new Set([copy.id])),0);
   });
 
   it('when moving onto an existing copy, then the original stays in place', () => {
@@ -27,9 +28,8 @@ describe('Given two collections containing the same URL', () => {
     assert.deepEqual(second.cards, [copy]);
   });
 
-  it('when a queued link is completed, then its date is recorded and the bookmark survives', () => {
-    addNext(workspace, [original.id]);
-    completeNext(workspace, original.id, 12345);
+  it('when a link is marked directly, then its date is recorded and the bookmark survives', () => {
+    markCompleted(workspace,new Set([original.id]),12345);
     assert.deepEqual(workspace.next, []);
     assert.equal(workspace.completed[0].at, 12345);
     assert.equal(workspace.completed[0].url, original.url);
@@ -40,24 +40,25 @@ describe('Given two collections containing the same URL', () => {
     workspace.next = [first.id, copy.id];
     normalizeWorkspace(workspace);
     assert.deepEqual(workspace.next, [original.id]);
+    assert.deepEqual(workspace.completed, []);
   });
 });
 
-it('editing a queued link preserves its identity, tags and completion history can be undone', async () => {
+it('editing a completed link preserves its identity and undo removes just the history entry', async () => {
   const {updateLink, undoCompletion} = await import('../extension/model.js');
   const s = initial(), c = collection('Reading'), x = makeCard('https://example.org','Original');
   c.cards.push(x,makeCard('https://example.com','Other'));
   s.collections.push(c);
   x.tags = ['docs'];
-  addNext(s,[x.id]);
+  markCompleted(s,new Set([x.id]),12345);
   assert.throws(()=>updateLink(s,x.id,'Duplicate','https://example.com'));
   updateLink(s,x.id,'Revised','https://example.org/revised');
   assert.deepEqual(x.tags,['docs']);
-  assert.deepEqual(s.next,[x.id]);
-  completeNext(s,x.id,12345);
+  assert.equal(s.completed[0].ref,x.id);
   undoCompletion(s,s.completed[0].id);
   assert.deepEqual(s.completed,[]);
-  assert.deepEqual(s.next,[x.id]);
+  assert.deepEqual(c.cards.map(card=>card.id),[x.id,c.cards[1].id]);
+  assert.deepEqual(s.next,[]);
 });
 
 it('offers a partial move into a source collection only if a selected URL can be added', async()=>{
@@ -71,4 +72,9 @@ it('offers a partial move into a source collection only if a selected URL can be
   assert.deepEqual(moveDestinations(s.collections,ids),[a,b,c]);
   assert.deepEqual(moveCards(s,ids,b),{moved:1,skipped:0});
   assert.deepEqual(b.cards,[y,x]);
+});
+
+it('completion month uses the local calendar month',()=>{
+  assert.equal(completionMonth(new Date(2026,11,1).getTime()),'2026-12');
+  assert.equal(completionMonth(new Date(2027,0,1).getTime()),'2027-01');
 });

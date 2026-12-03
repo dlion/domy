@@ -21,7 +21,7 @@ For a Git installation, run `git pull --ff-only` in the clone and open a new tab
 
 ## Save from the toolbar
 
-Pin DOMY from the browser’s Extensions menu. On any web page, click its checkmark icon, choose a collection and save. Expand **Add tags** if needed. Use the **Add to Next** bookmark icon on the saved link in Collections. Reopening the popup shows where that URL is already saved.
+Pin DOMY from the browser’s Extensions menu. On any web page, click its checkmark icon, choose a collection and save. Expand **Add tags** if needed. Use the checkmark on a saved link to mark it as done. Reopening the popup shows where that URL is already saved.
 
 ## Organize your links
 
@@ -29,8 +29,8 @@ Pin DOMY from the browser’s Extensions menu. On any web page, click its checkm
 - Choose Grid, Cards, List or Compact and filter by tag or collection color.
 - Use the drag handle to move a saved link. Click its title to open it.
 - Press **/** to search saved titles and URLs, or switch the search to collections.
-- Star a collection to find it under **Starred**. The bookmark in a collection header queues its direct links. Select **Done** on a saved link to jump to its completion record.
-- Add individual links to **Next**, set their order, and mark them done to keep a dated history.
+- Star a collection to find it under **Starred**. Select **Done** on a saved link to jump to its completion record.
+- Open **Completed** to browse the links you have marked as done. Filter by month or undo a completion.
 - Review duplicate URLs across collections and restore deleted items from Trash.
 
 ## Run the behavior tests
@@ -43,4 +43,4 @@ Created by [Domenico Luciani](https://domenicoluciani.com). Released under the [
 
 Open **Tools → Import bookmarks** to add Toby v3 JSON, browser bookmarks HTML, CSV or a JSON array of links. CSV needs a `url` column. CSV and generic JSON also accept `title`, `collection`, `note` and `tags`. HTML imports group links by folder path.
 
-Use **Export bookmarks (HTML)** for browsers and Toby. Use **Export backup (JSON)** and **Restore backup** to transfer a complete DOMY workspace, including settings, tags, Next and Trash.
+Use **Export bookmarks (HTML)** for browsers and Toby. Use **Export backup (JSON)** and **Restore backup** to transfer a complete DOMY workspace, including settings, tags, completion history and Trash.

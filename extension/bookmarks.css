@@ -331,3 +331,7 @@
 .trash-action {display:inline-flex;align-items:center;gap:6px;margin-bottom:12px;color:var(--danger,var(--ink))}
 #content .item-line .icon-action[aria-label="Delete permanently"] {color:var(--muted)}
 #content .item-line .icon-action[aria-label="Delete permanently"]:hover {color:light-dark(#a93447,#ff9ca8)}
+.bookmark-controls .complete-action {border:0;min-width:24px;min-height:24px;padding:2px;color:var(--muted)}
+.bookmark-controls .complete-action:is(:hover,:focus-visible) {color:var(--link-ink);background:var(--surface)}
+.item-line[id^=completed-]>svg {color:var(--accent);flex:none}
+#tools select[aria-label="Completed month"] {margin-bottom:10px}
