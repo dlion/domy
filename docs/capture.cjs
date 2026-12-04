@@ -158,11 +158,39 @@ const crypto = require('node:crypto');
       }
       await save.click();
       await page.waitForFunction(()=>document.querySelector('.child-collection').style.getPropertyValue('--tint')==='#000000');
-      const entry=root.locator('.entry').first();
-      await entry.locator('summary[aria-label="Tab actions"]').click();
-      await entry.getByRole('button',{name:'Edit tags',exact:true}).click();
-      await assertContrast(page.locator('#editor .field'),'#editor');
-      await page.getByRole('button',{name:'Cancel',exact:true}).click();
+      const entry=museum;
+      async function openTagEditor(){
+        await entry.locator('summary[aria-label="Tab actions"]').click();
+        await entry.getByRole('button',{name:'Edit tags',exact:true}).click();
+      }
+      const tagDialog=page.locator('#editor');
+      const tagInput=tagDialog.getByRole('textbox',{name:'Add a tag',exact:true});
+      const removeCulture=tagDialog.getByRole('button',{name:'Remove tag culture',exact:true});
+      await openTagEditor();
+      for(const scheme of ['light','dark']){
+        await page.emulateMedia({colorScheme:scheme});
+        await assertContrast(tagDialog.locator('.field'),'#editor');
+      }
+      await removeCulture.click();
+      await tagInput.fill('art history');
+      await tagInput.press('Enter');
+      await tagDialog.getByRole('button',{name:'Remove tag art history',exact:true}).waitFor();
+      await tagDialog.getByRole('button',{name:'Cancel',exact:true}).click();
+      await openTagEditor();
+      await removeCulture.click();
+      await tagDialog.getByRole('button',{name:'Add tag reference',exact:true}).click();
+      const removeReference=tagDialog.getByRole('button',{name:'Remove tag reference',exact:true});
+      await removeReference.waitFor();
+      await tagInput.fill('reference');
+      await tagInput.press('Enter');
+      assert.equal(await removeReference.count(),1);
+      await tagInput.fill('art history');
+      await tagInput.press('Enter');
+      await save.click();
+      await entry.getByRole('button',{name:'Filter by art history',exact:true}).waitFor();
+      await openTagEditor();
+      assert.deepEqual(await tagDialog.locator('.selected-tags button').allTextContents(),['#reference×','#art history×']);
+      await tagDialog.getByRole('button',{name:'Cancel',exact:true}).click();
       const imported=await page.evaluate(async () => {
         const {importBookmarks,bookmarkHtml}=await import('./bookmark-files.js');
         const {collection,makeCard}=await import('./model.js');

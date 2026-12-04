@@ -423,12 +423,55 @@ function reorderTarget(row,card,group){
 }
 function tagEditor(existing=[],group){
   if(group)applyTint($('#editor'),tint(group),'--dialog-tint');
-  const field=input('Tags, separated by commas',existing.join(', '));
-  const chips=bar();chips.classList.add('tag-options');if(group)applyTint(chips,tint(group));
-  const read=()=>[...new Set(field.value.split(',').map(t=>t.trim()).filter(Boolean))];
-  for(const t of new Set([...tabTags(state),...(state.tagSuggestions||[])]))
-    chips.append(btn(t,()=>{field.value=[...new Set([...read(),t])].join(', ')},'chip'));
-  return {fields:[labeled('Tab tags',field),chips],read};
+  const field=input('Type a tag and press Enter');
+  field.setAttribute('aria-label','Add a tag');
+  const selected=new Set(existing);
+  const selectedChips=el('div','','bar selected-tags');
+  const suggestions=el('div','','bar suggested-tags');
+  const suggestionSection=el('div','','tag-suggestions');
+  suggestionSection.append(el('p','Suggested tags','hint'),suggestions);
+  const options=el('div','','tag-options');
+  options.append(labeled('Tab tags',field),selectedChips,suggestionSection);
+  const suggestionButtons=new Map();
+  const draftTags=()=>field.value.split(',').map(tag=>tag.trim()).filter(Boolean);
+
+  function drawTags(){
+    selectedChips.replaceChildren();
+    for(const tag of selected){
+      const chip=btn('#'+tag,()=>{
+        selected.delete(tag);
+        drawTags();
+        field.focus();
+      },'chip');
+      chip.setAttribute('aria-label','Remove tag '+tag);
+      const cross=el('span','×','remove-tag');
+      cross.setAttribute('aria-hidden','true');
+      chip.append(cross);
+      selectedChips.append(chip);
+    }
+    for(const [tag,button] of suggestionButtons)button.hidden=selected.has(tag);
+    suggestionSection.hidden=[...suggestionButtons.values()].every(button=>button.hidden);
+  }
+
+  for(const tag of new Set([...tabTags(state),...(state.tagSuggestions||[])])){
+    const chip=btn('#'+tag,()=>{
+      selected.add(tag);
+      drawTags();
+      field.focus();
+    },'chip');
+    chip.setAttribute('aria-label','Add tag '+tag);
+    suggestions.append(chip);
+    suggestionButtons.set(tag,chip);
+  }
+  field.onkeydown=event=>{
+    if(event.key!=='Enter'||event.isComposing)return;
+    event.preventDefault();
+    for(const tag of draftTags())selected.add(tag);
+    field.value='';
+    drawTags();
+  };
+  drawTags();
+  return {fields:[options],read:()=>[...new Set([...selected,...draftTags()])]};
 }
 async function editLink(x){
   const title=input('Title',x.title), url=input('URL',x.url);

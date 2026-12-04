@@ -138,10 +138,20 @@
 }
 .collection .groupname[aria-expanded=false]::before {transform:rotate(-45deg);margin-bottom:2px}
 .collection .dropzone {background:var(--surface);border:1px dashed var(--line);color:var(--ink)}
-.collection .dropzone .text-btn,.collection .bookmark-tag,.tag-options .chip {
+.collection .dropzone .text-btn,.collection .bookmark-tag {
   color:var(--tint-ink,var(--ink))
 }
-.tag-options .chip {background:color-mix(in srgb,var(--tint) 10%,var(--surface))}
+.tag-options {display:grid;gap:12px;min-width:0}
+.tag-options .chip {
+  display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:26px;
+  padding:4px 9px;border:1px solid var(--line);font-size:12px;text-align:start;overflow-wrap:anywhere;
+  color:var(--dialog-tint-ink,var(--ink));background:var(--surface)
+}
+.selected-tags .chip {background:color-mix(in srgb,var(--dialog-tint,var(--accent)) 14%,var(--surface))}
+.tag-options .chip:hover {border-color:var(--dialog-tint-ink,var(--accent));background:var(--hover)}
+.remove-tag {font-size:15px;line-height:1}
+.tag-suggestions {display:grid;gap:6px}
+.tag-suggestions .hint {font-size:12px}
 .collection.over .dropzone {border-color:var(--tint);background:color-mix(in srgb,var(--tint) 8%,var(--surface))}
 .move-grip {grid-area:grip;position:relative;z-index:2;display:grid;place-items:center;width:20px;min-height:26px;align-self:center;cursor:grab;user-select:none;color:var(--muted);font-size:16px}
 .move-grip:hover {background:var(--hover);color:var(--link-ink);border-radius:4px}
