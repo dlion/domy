@@ -270,14 +270,19 @@ const crypto = require('node:crypto');
         const {access} = await import('./db.js');
         await access(s=>s.reminders.push({kind:'card',targetId:cardId,id:'popup-test',dueAt:Date.now()+3600000,snoozes:1}));
       },group.cards[0].id);
-      await context.route('https://example.test/**',route=>route.fulfill({
-        contentType:'text/html',body:'<title>Toolbar fixture</title>'
-      }));
       await target.bringToFront();
       const opened = context.waitForEvent('page');
-      await target.getByRole('button',{name:'Toolbar fixture',exact:true}).first().click();
+      await target.locator('#content .bookmark-title').filter({hasText:'Toolbar fixture'}).click();
       const fromCollection = await opened;
-      await fromCollection.waitForURL('https://example.test/article');
+      // A tab created by the extension may start its request before Playwright attaches.
+      await target.waitForFunction(async cardId=>{
+        const [active] = await chrome.tabs.query({currentWindow:true,active:true});
+        const key = 'origin:'+active.id;
+        return (await chrome.storage.session.get(key))[key] === cardId;
+      },group.cards[0].id);
+      await fromCollection.route('https://example.test/**',route=>route.fulfill({
+        contentType:'text/html',body:'<title>Toolbar fixture</title>'
+      }));
       await fromCollection.goto('https://example.test/unrelated-path?chapter=3');
       const advance = await openToolbar(fromCollection);
       await advance.getByRole('heading',{name:'Opened from'}).waitFor();
