@@ -23,9 +23,11 @@ For a Git installation, run `git pull --ff-only` in the clone and open a new tab
 
 Pin DOMY from the browser’s Extensions menu. On any web page, click its checkmark icon, choose a collection and save. Expand **Add tags** if needed. Use the checkmark on a saved link to mark it as done. Reopening the popup shows where that URL is already saved.
 
-To continue a series, open the new episode and click DOMY. When a single earlier episode matches the same series URL, **Update episode 2 → 3** replaces its title and URL in place. DOMY recognizes numbered episode paths and query parameters such as `/ep-2` and `?episode=2`. For other sites, choose **Update a saved link**, search for the old page, select it and click **Replace with current page**. Collections that already contain the current URL are excluded.
+Choose **Update existing** to replace a saved link with the current page. If you opened or saved the link through DOMY in this tab, the popup suggests it under **Opened from**. Otherwise, links from the same hostname appear first, ranked by shared path and title. Search across collections by title, URL or collection name. Collections that already contain this URL are excluded.
 
-The link keeps its position, tags, notes and reminders. Completed episodes stay in your history. Browsing alone never changes a saved link.
+Uncheck **Update page title** to keep your own title. Click **Update link** to confirm. Position, tags and notes stay with the link. Its previous reminder is removed and previous completions stay in history. **Undo** restores the old link and reminder while the popup is open.
+
+DOMY uses the storage permission to remember tab associations locally for the browser session. Closing the tab clears its association. Navigating alone never updates a bookmark.
 
 ## Organize your links
 

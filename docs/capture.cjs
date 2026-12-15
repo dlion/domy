@@ -240,9 +240,9 @@ const crypto = require('node:crypto');
         contentType:'text/html',body:'<title>Toolbar fixture</title>'
       }));
       await site.goto('https://example.test/article');
-      async function openToolbar() {
+      async function openToolbar(activeSite=site) {
         const popup = await context.newPage();
-        await site.bringToFront();
+        await activeSite.bringToFront();
         await popup.goto('chrome-extension://' + id + '/popup.html');
         await popup.getByRole('heading',{name:'Toolbar fixture'}).waitFor();
         return popup;
@@ -266,25 +266,61 @@ const crypto = require('node:crypto');
       assert.equal(await reopened.getByRole('checkbox').count(),0);
       assert.equal(await reopened.locator('#destination option').filter({hasText:'From toolbar'}).count(),0);
       assert.notEqual(await reopened.locator('#destination').inputValue(),'');
-      await site.goto('https://example.test/series/ep-2');
-      const manual = await openToolbar();
-      await manual.getByText('Update a saved link',{exact:true}).click();
-      await manual.getByLabel('Find a saved link').fill('From toolbar');
-      await manual.locator('.replace-row').click();
-      const manualClosed = manual.waitForEvent('close');
-      await manual.getByRole('button',{name:'Replace with current page'}).click();
-      await manualClosed;
-      await site.goto('https://example.test/series/ep-3');
-      const advance = await openToolbar();
-      await advance.locator('#episode-path').getByText('From toolbar',{exact:true}).waitFor();
-      const closed = advance.waitForEvent('close');
-      await advance.getByRole('button',{name:'Update episode 2 → 3'}).click();
-      await closed;
-      const updated = (await readState(target)).collections.find(c=>c.id===group.id);
+      await target.evaluate(async cardId=>{
+        const {access} = await import('./db.js');
+        await access(s=>s.reminders.push({kind:'card',targetId:cardId,id:'popup-test',dueAt:Date.now()+3600000,snoozes:1}));
+      },group.cards[0].id);
+      await context.route('https://example.test/**',route=>route.fulfill({
+        contentType:'text/html',body:'<title>Toolbar fixture</title>'
+      }));
+      await target.bringToFront();
+      const opened = context.waitForEvent('page');
+      await target.getByRole('button',{name:'Toolbar fixture',exact:true}).first().click();
+      const fromCollection = await opened;
+      await fromCollection.waitForURL('https://example.test/article');
+      await fromCollection.goto('https://example.test/unrelated-path?chapter=3');
+      const advance = await openToolbar(fromCollection);
+      await advance.getByRole('heading',{name:'Opened from'}).waitFor();
+      await advance.locator('.replace-row[aria-pressed=true]').getByText('From toolbar',{exact:true}).waitFor();
+      await advance.locator('#reminder-note').waitFor();
+      assert.equal((await readState(target)).collections.find(c=>c.id===group.id).cards[0].url,'https://example.test/article');
+      await advance.getByLabel('Update page title').uncheck();
+      await advance.getByRole('button',{name:'Update link',exact:true}).click();
+      await advance.getByRole('button',{name:'Undo',exact:true}).waitFor();
+      const changed = await readState(target);
+      assert(!changed.reminders.some(r=>r.id==='popup-test'));
+      const updated = changed.collections.find(c=>c.id===group.id);
       assert.equal(updated.cards.length,1);
       assert.equal(updated.cards[0].id,group.cards[0].id);
-      assert.equal(updated.cards[0].url,'https://example.test/series/ep-3');
+      assert.equal(updated.cards[0].url,'https://example.test/unrelated-path?chapter=3');
       assert.deepEqual(updated.cards[0].tags,['reference']);
+      await advance.getByRole('button',{name:'Undo',exact:true}).click();
+      await advance.getByText('Previous link restored.').waitFor();
+      const restored = await readState(target);
+      assert(restored.reminders.some(r=>r.id==='popup-test' && r.snoozes===1));
+      assert.equal(restored.collections.find(c=>c.id===group.id).cards[0].url,'https://example.test/article');
+      await advance.close();
+      await fromCollection.close();
+      await target.evaluate(async ()=>{
+        const {access} = await import('./db.js');
+        await access(s=>{s.reminders=s.reminders.filter(r=>r.id!=='popup-test')});
+      });
+      const independent = await context.newPage();
+      await independent.route('https://example.test/**',route=>route.fulfill({
+        contentType:'text/html',body:'<title>Toolbar fixture</title>'
+      }));
+      await independent.goto('https://example.test/new');
+      const manual = await openToolbar(independent);
+      await manual.locator('#new-mode[aria-pressed=true]').waitFor();
+      await manual.getByRole('button',{name:'Update existing'}).click();
+      await manual.getByRole('heading',{name:'From this website'}).waitFor();
+      assert(await manual.locator('#update').isDisabled());
+      await manual.getByLabel('Find a saved link').fill('From toolbar');
+      await manual.locator('.replace-row').click();
+      await manual.getByRole('button',{name:'Update link',exact:true}).click();
+      await manual.getByRole('button',{name:'Undo',exact:true}).waitFor();
+      await manual.close();
+      await independent.close();
       await site.goto('https://example.test/article');
       await target.bringToFront();
       const parent = target.locator('article').filter({has:target.getByRole('button',{name:'From toolbar',exact:true})});

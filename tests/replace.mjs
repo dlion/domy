@@ -1,47 +1,72 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initial,collection,makeCard,markCompleted,validate} from '../extension/model.js';
-import {episodeMatches,replaceSavedLink} from '../extension/replace.js';
+import {rankLinks,replaceSavedLink,undoReplacement} from '../extension/replace.js';
 
-const series = 'https://www.animesaturn.net/anime/black-clover-FvRae/ep-';
-const anime = collection('Anime');
-anime.cards.push(makeCard(series+'2','Black Clover 2'));
-test('suggests a later episode only for the same series', () => {
-  const [match] = episodeMatches([anime],series+'3');
-  assert.equal(match.card,anime.cards[0]);
-  assert.deepEqual([match.from,match.to],[2,3]);
-  for (const url of [series+'1',series+'2',series+'3?season=2',series.replace('clover','other')+'3',
-    series.replace('.net','.org')+'3','https://example.org/article/3'])
-    assert.deepEqual(episodeMatches([anime],url),[]);
+const tab = {url:'https://example.org/course/next',title:'New lesson',favIconUrl:'https://example.org/icon.png'};
+
+test('origin takes priority across sites, then hostname, shared path and title', () => {
+  const group = collection('Reading');
+  group.cards.push(makeCard('https://elsewhere.test/','Other'),
+    makeCard('https://example.org/book','Book'),
+    makeCard('https://example.org/course/a','Intro'),
+    makeCard('https://example.org/course/b','Previous lesson'),
+    makeCard('https://another.test/hash#1','Original'));
+  const duplicate = collection('Already saved');
+  duplicate.cards.push(makeCard(tab.url,'Same'),makeCard('https://example.org/course/c','Third'));
+  const ranked = rankLinks([group,duplicate],tab,group.cards[4].id);
+  assert.deepEqual(ranked.map(x=>x.card.title),['Original','Previous lesson','Intro','Book','Other']);
+  assert.ok(ranked[0].origin);
+  assert.equal(rankLinks([group],tab,'removed')[0].origin,false);
 });
 
-test('keeps ambiguous matches separate and respects other query parameters', () => {
-  const group = collection('Other');
-  group.cards.push(makeCard('https://example.org/show?episode=1&s=2','One'),
-    makeCard('https://example.org/show?s=2&episode=2','Two'));
-  assert.equal(episodeMatches([group],'https://example.org/show?s=2&episode=3').length,2);
-  assert.equal(episodeMatches([group],'https://example.org/show?s=3&episode=3').length,0);
-});
-
-test('replacing a saved page retains its metadata and keeps the previous completion in history', () => {
-  const state = initial(), group = structuredClone(anime);
-  state.collections.push(group);
-  const card = group.cards[0];
+function fixture() {
+  const state = initial(), group = collection('Reading');
+  const card = makeCard('https://old.test/start','Custom title','Keep me','old.png');
   card.tags = ['watch'];
-  card.note = 'with friends';
-  state.reminders.push({kind:'card',targetId:card.id,id:'alarm',dueAt:Date.now()+60000,snoozes:0});
+  group.cards.push(card);
+  state.collections.push(group);
+  const reminder = {kind:'card',targetId:card.id,id:'alarm',dueAt:Date.now()+60000,snoozes:2};
+  state.reminders.push(reminder,{...reminder,kind:'group',targetId:group.id,id:'other'});
   markCompleted(state,new Set([card.id]));
-  const snapshot = structuredClone({group,card});
-  const tab = {url:series+'3',title:'Episode 3',favIconUrl:'https://example.org/icon.png'};
-  replaceSavedLink(state,snapshot,tab);
-  assert.deepEqual(group.cards,[{...snapshot.card,title:tab.title,url:tab.url,icon:tab.favIconUrl}]);
-  assert.equal(state.reminders[0].targetId,card.id);
-  assert.equal(state.completed[0].url,series+'2');
+  return {state,group,card,target:structuredClone({group,card})};
+}
+
+test('manual replacement removes only the old page reminder and leaves history intact', () => {
+  const {state,group,card,target} = fixture();
+  replaceSavedLink(state,target,tab,true);
+  assert.deepEqual(group.cards,[{...target.card,title:tab.title,url:tab.url,icon:tab.favIconUrl}]);
+  assert.deepEqual(state.reminders.map(r=>r.id),['other']);
+  assert.equal(state.completed[0].url,target.card.url);
   assert.equal(markCompleted(state,new Set([card.id])),1);
   validate(state);
-  assert.throws(()=>replaceSavedLink(state,snapshot,{url:series+'4'}),/changed/);
-  const duplicate = makeCard(series+'4','Four');
-  group.cards.push(duplicate);
-  assert.throws(()=>replaceSavedLink(state,{group,card},duplicate),/already/);
+  assert.throws(()=>replaceSavedLink(state,target,tab,true),/changed/);
+});
+
+test('keeping a custom title and undoing restores the old reminder, icon and completion', () => {
+  const {state,card,target} = fixture();
+  const old = structuredClone(state);
+  const receipt = replaceSavedLink(state,target,tab,false);
+  assert.equal(card.title,target.card.title);
+  card.tags.push('added elsewhere');
+  undoReplacement(state,receipt);
+  assert.deepEqual(card,{...target.card,tags:['watch','added elsewhere']});
+  assert.deepEqual(state.completed,old.completed);
+  assert.deepEqual(state.reminders.find(r=>r.id==='alarm'),old.reminders[0]);
+  validate(state);
+});
+
+test('concurrent duplicates, edits or a new reminder prevent conflicting writes', () => {
+  const {state,group,card,target} = fixture();
+  group.cards.push(makeCard(tab.url,'Duplicate'));
+  assert.throws(()=>replaceSavedLink(state,target,tab,true),/already/);
+  assert.equal(state.reminders.length,2);
+  group.cards.pop();
+  const receipt = replaceSavedLink(state,target,tab,true);
+  state.reminders.push({...receipt.reminder,id:'new'});
+  assert.throws(()=>undoReplacement(state,receipt),/new reminder/);
+  state.reminders.pop();
+  card.title = 'Revised';
+  assert.throws(()=>undoReplacement(state,receipt),/changed/);
   assert.equal(card.url,tab.url);
 });

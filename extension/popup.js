@@ -1,4 +1,5 @@
-import {episodeMatches,replaceSavedLink} from './replace.js';
+import {tabOrigin,rememberOrigin} from './tab-origin.js';
+import {rankLinks,replaceSavedLink,undoReplacement} from './replace.js';
 import {collectionColor,colorHex} from './collection-colors.js';
 import {accentPalette} from './contrast.js';
 import {el} from './ui.js';
@@ -19,86 +20,108 @@ function tagTint(node,group,tree) {
   node.style.setProperty('--tag-ink','light-dark('+palette.light+', '+palette.dark+')');
 }
 
-function setupReplacement(groups, tree, tab) {
-  if (!groups.some(group => group.cards.length)) return;
-  const candidates = episodeMatches(groups,tab.url);
-  const picker = $('#replace'), lookup = $('#lookup'), results = $('#matches');
-  const advance = $('#advance'), update = $('#update');
-  picker.hidden = false;
-  let selected, links;
+function setupReplacement(state, tree, tab, originId) {
+  const links = rankLinks(tree.ordered,tab,originId);
+  if (!links.length) return;
+  const modes = $('#modes'), panel = $('#replace'), lookup = $('#lookup');
+  const results = $('#matches'), update = $('#update'), undo = $('#undo');
+  const newMode = $('#new-mode'), updateMode = $('#update-mode');
+  const origin = links.find(link => link.origin);
+  const reminderIds = new Set(state.reminders.filter(r => r.kind === 'card').map(r => r.targetId));
+  let selected, receipt;
 
-  async function replace(target) {
-    advance.disabled = update.disabled = $('#save').disabled = true;
-    try {
-      await access(state => replaceSavedLink(state,target,tab));
-      window.close();
-    } catch (error) {
-      feedback.textContent = error.message;
-      advance.disabled = $('#save').disabled = false;
-      update.disabled = !selected;
-    }
+  function select(target, row) {
+    selected = target;
+    results.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
+    row?.setAttribute('aria-pressed','true');
+    update.disabled = !target;
+    $('#reminder-note').hidden = !target || !reminderIds.has(target.card.id);
   }
 
-  if (candidates.length === 1) {
-    const {group,card,from,to} = candidates[0];
-    $('#episode').hidden = false;
-    tagTint($('#episode'),group,tree);
-    $('#episode-path').textContent = tree.path(group);
-    $('#previous-title').textContent = card.title;
-    advance.textContent = 'Update episode ' + from + ' → ' + to;
-    advance.onclick = () => replace(candidates[0]);
-    picker.querySelector('summary').textContent = 'Choose a different link';
-  } else if (candidates.length > 1) {
-    picker.querySelector('summary').textContent = 'Choose an episode to update';
-    picker.open = true;
-  }
-
-  function showResults() {
-    selected = null;
-    update.disabled = true;
+  function showResults(preselect) {
     results.replaceChildren();
-    if (!links) {
-      const priority = new Set(candidates.map(item => item.card.id));
-      links = [...candidates];
-      for (const group of groups) {
-        for (const card of group.cards) {
-          if (!priority.has(card.id)) links.push({group,card});
-        }
-      }
-    }
+    select(null);
+    let heading, count = 0;
     for (const target of links) {
       const {group,card} = target;
       const path = tree.path(group);
       if (!matches(card.title,path+' '+card.url,lookup.value)) continue;
-      if (results.childElementCount === 30) {
+      if (count++ === 30) {
         results.append(el('small','Refine your search to see more links.'));
         break;
+      }
+      const section = target.origin ? 'Opened from' : target.sameSite ? 'From this website' : 'Other saved links';
+      if (section !== heading) {
+        results.append(el('h2',section));
+        heading = section;
       }
       const row = el('button','','replace-row');
       row.type = 'button';
       row.setAttribute('aria-pressed','false');
       tagTint(row,group,tree);
       row.append(el('small',path),el('strong',card.title),el('small',card.url));
-      row.onclick = () => {
-        results.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
-        row.setAttribute('aria-pressed','true');
-        selected = target;
-        update.disabled = false;
-      };
+      row.onclick = () => select(target,row);
       results.append(row);
+      if (target === preselect) select(target,row);
     }
-    if (!results.childElementCount) results.append(el('small','No matching links.'));
+    if (!count) results.append(el('small','No matching links.'));
+    results.scrollTop = 0;
   }
-  picker.ontoggle = () => {
-    if (picker.open) {
-      showResults();
-      lookup.focus();
+
+  function setMode(updating) {
+    newMode.setAttribute('aria-pressed',String(!updating));
+    updateMode.setAttribute('aria-pressed',String(updating));
+    form.hidden = updating;
+    panel.hidden = !updating;
+    feedback.textContent = '';
+    if (updating && !results.childElementCount) showResults(origin);
+  }
+
+  async function sync(cardId) {
+    await Promise.all([
+      rememberOrigin(tab.id,cardId),
+      chrome.runtime.sendMessage({type:'sync-reminders'}).catch(error => console.warn(error))
+    ]);
+  }
+
+  update.onclick = async () => {
+    const target = selected;
+    const changeTitle = $('#update-title').checked;
+    panel.inert = modes.inert = true;
+    try {
+      const current = await chrome.tabs.get(tab.id);
+      if (current.url !== tab.url) throw Error('The page changed. Reopen DOMY to update this link.');
+      await access(workspace => {
+        receipt = replaceSavedLink(workspace,target,tab,changeTitle);
+      });
+      modes.hidden = panel.hidden = $('#copies').hidden = true;
+      feedback.textContent = '';
+      await sync(target.card.id);
+      $('#receipt').hidden = false;
+      undo.focus();
+    } catch (error) {
+      feedback.textContent = error.message;
+      panel.inert = modes.inert = false;
     }
   };
-  lookup.oninput = showResults;
-  update.onclick = () => replace(selected);
+  undo.onclick = async () => {
+    undo.disabled = true;
+    try {
+      await access(workspace => undoReplacement(workspace,receipt));
+      await sync(originId);
+      $('#receipt').hidden = true;
+      feedback.textContent = 'Previous link restored.';
+    } catch (error) {
+      feedback.textContent = error.message;
+      undo.disabled = false;
+    }
+  };
+  modes.hidden = false;
+  newMode.onclick = () => setMode(false);
+  updateMode.onclick = () => setMode(true);
+  lookup.oninput = () => showResults(null);
+  setMode(Boolean(origin));
 }
-
 async function init() {
   const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
   if (!web(tab?.url)) {
@@ -113,7 +136,7 @@ async function init() {
   $('#icon').onload = () => { $('#icon').hidden = false; };
   $('#icon').src = icon.href;
 
-  const state = await access();
+  const [state,originId] = await Promise.all([access(),tabOrigin(tab.id)]);
   const tree = hierarchy(state.collections), copies = [], available = [];
   for (const group of tree.ordered) {
     const card = group.cards.find(x => x.url === tab.url);
@@ -136,7 +159,7 @@ async function init() {
     }
   }
 
-  setupReplacement(available,tree,tab);
+
   const chosenTags = new Set();
   const suggestions = $('#suggestions');
   for (const tag of tabTags(state)) {
@@ -163,9 +186,12 @@ async function init() {
   destination.onchange = () => { updateDestination(); if (!name.hidden) name.focus(); };
   updateDestination();
   form.hidden = false;
+  setupReplacement(state,tree,tab,originId);
   form.onsubmit = async event => {
     event.preventDefault();
     $('#save').disabled = true;
+    $('#modes').inert = true;
+    let savedId;
     try {
       await access(s => {
         let c = s.collections.find(group => group.id === destination.value);
@@ -183,13 +209,16 @@ async function init() {
         const additions = [...chosenTags,...tags.value.split(',').map(t => t.trim()).filter(Boolean)];
         card.tags = [...new Set(additions)];
         c.cards.push(card);
+        savedId = card.id;
         c.modified = Date.now();
         s.recent = c.id;
       });
+      await rememberOrigin(tab.id,savedId);
       window.close();
     } catch (error) {
       feedback.textContent = error.message;
       $('#save').disabled = false;
+      $('#modes').inert = false;
     }
   };
 }

@@ -1,3 +1,4 @@
+import {rememberOrigin} from './tab-origin.js';
 import {access} from './db.js';
 import {reminderKey,reminderSchedule,reminderTargets} from './reminders.js';
 
@@ -71,6 +72,7 @@ chrome.runtime.onMessage.addListener((message,_sender,respond)=>{
   schedule().then(()=>respond({ok:true}));
   return true;
 });
+chrome.tabs.onRemoved.addListener(tabId => rememberOrigin(tabId,null));
 chrome.alarms.onAlarm.addListener(alarm=>{if(alarm.name===alarmName)schedule()});
 chrome.runtime.onStartup.addListener(schedule);
 chrome.runtime.onInstalled.addListener(schedule);

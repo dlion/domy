@@ -1,3 +1,4 @@
+import {rememberOrigin} from './tab-origin.js';
 import {earliestReminderMinute,localDateParts,parseReminderDate,reminderKey,reminderTargets,requiresSnoozeConfirmation,saveReminder} from './reminders.js';
 import {collectionColor,collectionColors as colors,colorHex,inheritsColor,isCustomColor as customColor} from './collection-colors.js';
 import {accentPalette} from './contrast.js';
@@ -131,7 +132,10 @@ async function openCards(items){
   const valid=items.filter(x=>web(x.url));if(!valid.length)return notify('No web links to open.');
   if(valid.length>12&&!await ask('Open '+valid.length+' tabs?',el('p','These pages will open in this window.')))return;
   const active=(await chrome.tabs.query({active:true,currentWindow:true}))[0];
-  for(const [i,x] of valid.entries())await chrome.tabs.create({url:x.url,active:valid.length===1,index:active.index+i+1});
+  for (const [i,card] of valid.entries()) {
+    const tab = await chrome.tabs.create({url:card.url,active:valid.length===1,index:active.index+i+1});
+    if (!('ref' in card)) await rememberOrigin(tab.id,card.id);
+  }
 }
 const iconPaths={
  home:'M2 5h5l1-2h6v10H2z',
