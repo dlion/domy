@@ -14,6 +14,17 @@
     <h1 id="page-title">Save current page</h1>
   </section>
   <section id="copies" hidden><h2>Already saved in</h2><ul></ul></section>
+  <section id="episode" hidden>
+    <div id="episode-path"></div>
+    <strong id="previous-title"></strong>
+    <button id="advance" class="primary" type="button"></button>
+  </section>
+  <details id="replace" hidden>
+    <summary>Update a saved link</summary>
+    <input id="lookup" type="search" aria-label="Find a saved link" placeholder="Search title, URL or collection">
+    <div id="matches"></div>
+    <button id="update" type="button" disabled>Replace with current page</button>
+  </details>
   <form hidden>
     <label for="destination">Collection</label>
     <select id="destination"></select>

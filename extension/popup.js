@@ -1,9 +1,10 @@
+import {episodeMatches,replaceSavedLink} from './replace.js';
 import {collectionColor,colorHex} from './collection-colors.js';
 import {accentPalette} from './contrast.js';
 import {el} from './ui.js';
 import {hierarchy} from './hierarchy.js';
 import {access} from './db.js';
-import {collection, makeCard, web, tabTags} from './model.js';
+import {collection, makeCard, web, tabTags, matches} from './model.js';
 
 const $ = selector => document.querySelector(selector);
 const form = $('form'), destination = $('#destination'), name = $('#new-name');
@@ -16,6 +17,86 @@ function tagTint(node,group,tree) {
   const palette=accentPalette(color);
   node.style.setProperty('--tag-tint',color);
   node.style.setProperty('--tag-ink','light-dark('+palette.light+', '+palette.dark+')');
+}
+
+function setupReplacement(groups, tree, tab) {
+  if (!groups.some(group => group.cards.length)) return;
+  const candidates = episodeMatches(groups,tab.url);
+  const picker = $('#replace'), lookup = $('#lookup'), results = $('#matches');
+  const advance = $('#advance'), update = $('#update');
+  picker.hidden = false;
+  let selected, links;
+
+  async function replace(target) {
+    advance.disabled = update.disabled = $('#save').disabled = true;
+    try {
+      await access(state => replaceSavedLink(state,target,tab));
+      window.close();
+    } catch (error) {
+      feedback.textContent = error.message;
+      advance.disabled = $('#save').disabled = false;
+      update.disabled = !selected;
+    }
+  }
+
+  if (candidates.length === 1) {
+    const {group,card,from,to} = candidates[0];
+    $('#episode').hidden = false;
+    tagTint($('#episode'),group,tree);
+    $('#episode-path').textContent = tree.path(group);
+    $('#previous-title').textContent = card.title;
+    advance.textContent = 'Update episode ' + from + ' → ' + to;
+    advance.onclick = () => replace(candidates[0]);
+    picker.querySelector('summary').textContent = 'Choose a different link';
+  } else if (candidates.length > 1) {
+    picker.querySelector('summary').textContent = 'Choose an episode to update';
+    picker.open = true;
+  }
+
+  function showResults() {
+    selected = null;
+    update.disabled = true;
+    results.replaceChildren();
+    if (!links) {
+      const priority = new Set(candidates.map(item => item.card.id));
+      links = [...candidates];
+      for (const group of groups) {
+        for (const card of group.cards) {
+          if (!priority.has(card.id)) links.push({group,card});
+        }
+      }
+    }
+    for (const target of links) {
+      const {group,card} = target;
+      const path = tree.path(group);
+      if (!matches(card.title,path+' '+card.url,lookup.value)) continue;
+      if (results.childElementCount === 30) {
+        results.append(el('small','Refine your search to see more links.'));
+        break;
+      }
+      const row = el('button','','replace-row');
+      row.type = 'button';
+      row.setAttribute('aria-pressed','false');
+      tagTint(row,group,tree);
+      row.append(el('small',path),el('strong',card.title),el('small',card.url));
+      row.onclick = () => {
+        results.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
+        row.setAttribute('aria-pressed','true');
+        selected = target;
+        update.disabled = false;
+      };
+      results.append(row);
+    }
+    if (!results.childElementCount) results.append(el('small','No matching links.'));
+  }
+  picker.ontoggle = () => {
+    if (picker.open) {
+      showResults();
+      lookup.focus();
+    }
+  };
+  lookup.oninput = showResults;
+  update.onclick = () => replace(selected);
 }
 
 async function init() {
@@ -55,6 +136,7 @@ async function init() {
     }
   }
 
+  setupReplacement(available,tree,tab);
   const chosenTags = new Set();
   const suggestions = $('#suggestions');
   for (const tag of tabTags(state)) {

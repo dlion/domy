@@ -31,3 +31,19 @@ form>label:first-child{font-weight:600}
   border-color:var(--tag-ink,var(--accent));
   background:color-mix(in srgb,var(--tag-tint,var(--accent)) 12%,var(--surface));
 }
+#episode,#replace {margin-bottom:14px}
+#episode {display:grid;gap:6px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--tag-tint) 9%,var(--surface))}
+#episode-path,.replace-row small:first-child {color:var(--tag-ink);font-size:12px}
+#previous-title,#episode-path,.replace-row {overflow-wrap:anywhere}
+#previous-title {font-size:13px;margin-bottom:4px}
+#replace summary {display:flex;justify-content:space-between;padding:6px 0;color:var(--accent);font-weight:600;font-size:13px}
+#replace summary::after {content:'⌄'}
+#replace[open] summary::after {content:'⌃'}
+#matches {display:grid;gap:5px;margin:8px 0;max-height:176px;overflow:auto}
+.replace-row {display:grid;gap:2px;text-align:left;min-width:0;font-size:13px}
+.replace-row small:last-child {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.replace-row[aria-pressed=true] {border-color:var(--tag-ink);background:color-mix(in srgb,var(--tag-tint) 12%,var(--surface))}
+.replace-row[aria-pressed=true] small:last-child {white-space:normal}
+#update {width:100%;font-weight:600;color:var(--accent)}
+#episode:not([hidden])~form #save {background:transparent;color:var(--ink);border:1px solid var(--line)}
+#replace[open]~form,body:has(#replace[open]) #episode {display:none}
