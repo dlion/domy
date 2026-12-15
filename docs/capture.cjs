@@ -249,6 +249,7 @@ const crypto = require('node:crypto');
       }
       const popup = await openToolbar();
       assert.equal(await popup.locator('#destination option').filter({hasText:'Reading list › Weekend in Málaga'}).count(),1);
+      assert(await popup.locator('#modes').isHidden());
       await popup.getByLabel('Collection',{exact:true}).selectOption('');
       await popup.getByLabel('New collection name').fill('From toolbar');
       await popup.getByText('Add tags',{exact:true}).click();
@@ -264,6 +265,8 @@ const crypto = require('node:crypto');
       await reopened.getByRole('heading',{name:'Already saved in'}).waitFor();
       await reopened.locator('#copies').getByText('#reference',{exact:true}).waitFor();
       assert.equal(await reopened.getByRole('checkbox').count(),0);
+      assert(await reopened.locator('#modes').isHidden());
+      assert(await reopened.locator('#save').isEnabled());
       assert.equal(await reopened.locator('#destination option').filter({hasText:'From toolbar'}).count(),0);
       assert.notEqual(await reopened.locator('#destination').inputValue(),'');
       await target.evaluate(async cardId=>{
@@ -288,6 +291,14 @@ const crypto = require('node:crypto');
       await advance.getByRole('heading',{name:'Opened from'}).waitFor();
       await advance.locator('.replace-row[aria-pressed=true]').getByText('From toolbar',{exact:true}).waitFor();
       await advance.locator('#reminder-note').waitFor();
+      assert.equal(await advance.locator('.replace-row').count(),1);
+      assert(await advance.locator('#lookup').isHidden());
+      await advance.getByRole('button',{name:'Choose another link'}).click();
+      assert(await advance.locator('#update').isDisabled());
+      await advance.getByLabel('Find a saved link').fill('alistapart.com');
+      await advance.locator('.replace-row').filter({hasText:'A List Apart'}).first().waitFor();
+      await advance.getByRole('button',{name:'Back to original link'}).click();
+      await advance.locator('#reminder-note').waitFor();
       assert.equal((await readState(target)).collections.find(c=>c.id===group.id).cards[0].url,'https://example.test/article');
       await advance.getByLabel('Update page title').uncheck();
       await advance.getByRole('button',{name:'Update link',exact:true}).click();
@@ -308,7 +319,12 @@ const crypto = require('node:crypto');
       await fromCollection.close();
       await target.evaluate(async ()=>{
         const {access} = await import('./db.js');
-        await access(s=>{s.reminders=s.reminders.filter(r=>r.id!=='popup-test')});
+        const {makeCard} = await import('./model.js');
+        await access(s=>{
+          s.reminders=s.reminders.filter(r=>r.id!=='popup-test');
+          for(let index=0;index<6;index++)
+            s.collections[0].cards.push(makeCard('https://example.test/extra/'+index,'Extra '+index));
+        });
       });
       const independent = await context.newPage();
       await independent.route('https://example.test/**',route=>route.fulfill({
@@ -320,12 +336,28 @@ const crypto = require('node:crypto');
       await manual.getByRole('button',{name:'Update existing'}).click();
       await manual.getByRole('heading',{name:'From this website'}).waitFor();
       assert(await manual.locator('#update').isDisabled());
+      assert.equal(await manual.locator('.replace-row').count(),3);
+      await manual.getByRole('button',{name:'Show 3 more'}).click();
+      assert.equal(await manual.locator('.replace-row').count(),6);
+      await manual.getByRole('button',{name:'Show 1 more'}).click();
+      assert.equal(await manual.locator('.replace-row').count(),7);
+      assert(await manual.locator('#more').isHidden());
+      assert.equal(await manual.locator('.replace-row').filter({hasText:'alistapart.com'}).count(),0);
+      await manual.getByLabel('Find a saved link').fill('alistapart.com');
+      await manual.locator('.replace-row').first().click();
+      await manual.getByLabel('Find a saved link').clear();
+      assert(await manual.locator('#update').isDisabled());
+      assert.equal(await manual.locator('.replace-row').count(),3);
       await manual.getByLabel('Find a saved link').fill('From toolbar');
       await manual.locator('.replace-row').click();
       await manual.getByRole('button',{name:'Update link',exact:true}).click();
       await manual.getByRole('button',{name:'Undo',exact:true}).waitFor();
       await manual.close();
       await independent.close();
+      await target.evaluate(async ()=>{
+        const {access} = await import('./db.js');
+        await access(s=>{s.collections[0].cards=s.collections[0].cards.filter(card=>!card.url.startsWith('https://example.test/extra/'))});
+      });
       await site.goto('https://example.test/article');
       await target.bringToFront();
       const parent = target.locator('article').filter({has:target.getByRole('button',{name:'From toolbar',exact:true})});

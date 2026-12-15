@@ -23,7 +23,9 @@ For a Git installation, run `git pull --ff-only` in the clone and open a new tab
 
 Pin DOMY from the browser’s Extensions menu. On any web page, click its checkmark icon, choose a collection and save. Expand **Add tags** if needed. Use the checkmark on a saved link to mark it as done. Reopening the popup shows where that URL is already saved.
 
-Choose **Update existing** to replace a saved link with the current page. If you opened or saved the link through DOMY in this tab, the popup suggests it under **Opened from**. Otherwise, links from the same hostname appear first, ranked by shared path and title. Search across collections by title, URL or collection name. Collections that already contain this URL are excluded.
+If the current URL is already saved, the popup only offers to save it in another collection. On a new page in a tab opened or saved through DOMY, **Update existing** suggests the original link. Use **Choose another link** to see alternatives.
+
+Without a known origin, **Update existing** appears only when there are saved links on the same hostname. The picker shows three suggestions at a time. Use **Show more** to expand the list or type a title, URL or collection name to search across all sites.
 
 Uncheck **Update page title** to keep your own title. Click **Update link** to confirm. Position, tags and notes stay with the link. Its previous reminder is removed and previous completions stay in history. **Undo** restores the old link and reminder while the popup is open.
 

@@ -22,11 +22,17 @@ function tagTint(node,group,tree) {
 
 function setupReplacement(state, tree, tab, originId) {
   const links = rankLinks(tree.ordered,tab,originId);
-  if (!links.length) return;
+  const suggestions = links.filter(link => link.origin || link.sameSite);
+  if (!suggestions.length) return;
   const modes = $('#modes'), panel = $('#replace'), lookup = $('#lookup');
   const results = $('#matches'), update = $('#update'), undo = $('#undo');
   const newMode = $('#new-mode'), updateMode = $('#update-mode');
-  const origin = links.find(link => link.origin);
+  const origin = suggestions.find(link => link.origin);
+  const choose = $('#choose'), more = $('#more');
+  const batchSize = 3;
+  let candidates, shown, heading;
+  lookup.hidden = Boolean(origin);
+  choose.hidden = !origin;
   const reminderIds = new Set(state.reminders.filter(r => r.kind === 'card').map(r => r.targetId));
   let selected, receipt;
 
@@ -38,19 +44,12 @@ function setupReplacement(state, tree, tab, originId) {
     $('#reminder-note').hidden = !target || !reminderIds.has(target.card.id);
   }
 
-  function showResults(preselect) {
-    results.replaceChildren();
-    select(null);
-    let heading, count = 0;
-    for (const target of links) {
+  function appendResults() {
+    const end = Math.min(shown + batchSize,candidates.length);
+    for (const target of candidates.slice(shown,end)) {
       const {group,card} = target;
       const path = tree.path(group);
-      if (!matches(card.title,path+' '+card.url,lookup.value)) continue;
-      if (count++ === 30) {
-        results.append(el('small','Refine your search to see more links.'));
-        break;
-      }
-      const section = target.origin ? 'Opened from' : target.sameSite ? 'From this website' : 'Other saved links';
+      const section = target.origin ? 'Opened from' : target.sameSite ? 'From this website' : 'Search results';
       if (section !== heading) {
         results.append(el('h2',section));
         heading = section;
@@ -62,11 +61,42 @@ function setupReplacement(state, tree, tab, originId) {
       row.append(el('small',path),el('strong',card.title),el('small',card.url));
       row.onclick = () => select(target,row);
       results.append(row);
-      if (target === preselect) select(target,row);
+      if (lookup.hidden && target === origin) select(target,row);
     }
-    if (!count) results.append(el('small','No matching links.'));
+    shown = end;
+    more.hidden = shown === candidates.length;
+    more.textContent = 'Show ' + Math.min(batchSize,candidates.length - shown) + ' more';
+  }
+
+  function showResults() {
+    const query = lookup.value.trim();
+    results.replaceChildren();
+    select(null);
+    heading = null;
+    shown = 0;
+    if (lookup.hidden) candidates = [origin];
+    else if (!query) candidates = suggestions;
+    else candidates = links.filter(({card,group}) => matches(card.title,tree.path(group)+' '+card.url,query));
+    appendResults();
+    if (!shown) results.append(el('small','No matching links.'));
     results.scrollTop = 0;
   }
+
+  more.onclick = () => {
+    const firstNewIndex = shown;
+    appendResults();
+    const firstNewRow = results.querySelectorAll('.replace-row')[firstNewIndex];
+    firstNewRow.focus();
+    firstNewRow.scrollIntoView({block:'nearest'});
+  };
+
+  choose.onclick = () => {
+    lookup.hidden = !lookup.hidden;
+    choose.textContent = lookup.hidden ? 'Choose another link' : 'Back to original link';
+    lookup.value = '';
+    showResults();
+    if (!lookup.hidden) lookup.focus();
+  };
 
   function setMode(updating) {
     newMode.setAttribute('aria-pressed',String(!updating));
@@ -74,7 +104,7 @@ function setupReplacement(state, tree, tab, originId) {
     form.hidden = updating;
     panel.hidden = !updating;
     feedback.textContent = '';
-    if (updating && !results.childElementCount) showResults(origin);
+    if (updating && !results.childElementCount) showResults();
   }
 
   async function sync(cardId) {
@@ -119,7 +149,7 @@ function setupReplacement(state, tree, tab, originId) {
   modes.hidden = false;
   newMode.onclick = () => setMode(false);
   updateMode.onclick = () => setMode(true);
-  lookup.oninput = () => showResults(null);
+  lookup.oninput = showResults;
   setMode(Boolean(origin));
 }
 async function init() {
@@ -186,7 +216,7 @@ async function init() {
   destination.onchange = () => { updateDestination(); if (!name.hidden) name.focus(); };
   updateDestination();
   form.hidden = false;
-  setupReplacement(state,tree,tab,originId);
+  if (!copies.length) setupReplacement(state,tree,tab,originId);
   form.onsubmit = async event => {
     event.preventDefault();
     $('#save').disabled = true;

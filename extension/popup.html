@@ -19,8 +19,10 @@
     <button id="update-mode" type="button">Update existing</button>
   </div>
   <section id="replace" hidden>
-    <input id="lookup" type="search" aria-label="Find a saved link" placeholder="Search title, URL or collection">
+    <input id="lookup" type="search" aria-label="Find a saved link" placeholder="Search all saved links">
     <div id="matches"></div>
+    <button id="more" class="picker-action" type="button" hidden>Show more</button>
+    <button id="choose" class="picker-action" type="button" hidden>Choose another link</button>
     <label class="queue"><input type="checkbox" id="update-title" checked>Update page title</label>
     <small id="reminder-note" hidden>Updating this link removes its reminder.</small>
     <button id="update" class="primary" type="button" disabled>Update link</button>
